@@ -1,0 +1,38 @@
+# need 4 gpus
+
+project: latent-cot-reasoning
+save_path: ./model
+name: strategyqa-coconut-eval
+
+only_eval: True
+
+coconut: True
+cot: False
+no_thoughts: False
+no_cot: False
+
+c_thought: 1
+epochs_per_stage: 3
+max_latent_stage: 6
+pad_latent_to_max: True
+
+save_only_improve: False
+uniform_prob: 0.0
+model_id: HuggingFaceTB/SmolLM2-135M
+load_model_path: ./model/strategyqa-coconut/checkpoint_40
+seed: 0
+eval_stage_override: 3 
+resume: 0
+bf16: False
+train_path: data/strategyqa_train.json
+val_path: data/strategyqa_test.json
+reset_optimizer: True
+batch_size_training: 8
+debug: False
+gradient_accumulation_steps: 1
+num_epochs: 20
+lr: !!float "1e-4"
+weight_decay: 0.01
+
+bad_sample_load_model_path: ./model/strategyqa-cot/checkpoint_1
+good_sample_load_model_path: ./model/strategyqa-cot/checkpoint_29
