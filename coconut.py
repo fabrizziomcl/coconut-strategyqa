@@ -178,21 +178,17 @@ class Coconut(nn.Module):
             output_hidden_states=True,
         )
 
+        logits.append(outputs.logits)
+
+        self.gen_forward_cnt += max_n_latents + 1
+
         logits = torch.cat(logits, dim=-2)
-
-        # --- INICIO DE LA MODIFICACIÓN ---
-        # Calcula la pérdida directamente para evitar crear los tensores intermedios 'shift_logits' y 'shift_labels'
+        shift_logits = logits[..., :-1, :].contiguous()
+        shift_labels = labels[..., 1:].contiguous()
         loss_fct = CrossEntropyLoss()
-        vocab_size = logits.size(-1)
-
-        # Realiza el slicing y reshape "al vuelo" dentro de la llamada a la función de pérdida
         loss = loss_fct(
-            logits[..., :-1, :].reshape(-1, vocab_size),
-            labels[..., 1:].reshape(-1)
+            shift_logits.view(-1, shift_logits.size(-1)), shift_labels.view(-1)
         )
-
-        # Opcional pero recomendado: libera explícitamente la memoria del tensor más grande tan pronto como sea posible
-        del logits
 
         return Outputs(loss=loss, inputs_embeds=inputs_embeds, logits=logits)
 
