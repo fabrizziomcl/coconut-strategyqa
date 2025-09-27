@@ -102,7 +102,6 @@ def main():
 
     model = AutoModelForCausalLM.from_pretrained(configs.model_id)
     tokenizer = AutoTokenizer.from_pretrained(configs.model_id)
-    #tokenizer.padding_side = 'left'
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.add_tokens("<|start-latent|>")
     tokenizer.add_tokens("<|end-latent|>")
@@ -114,45 +113,34 @@ def main():
     loaded = False
 
     if configs.load_model_path != "None":
-        # 1. Carga los pesos del archivo
         saved_weights = torch.load(
             configs.load_model_path, map_location=torch.device(rank)
         )
 
-        # 2. Limpia los pesos. ESTE ES EL LUGAR CORRECTO, DENTRO DEL `if`
-        cleaned_weights = {}
-        for key, value in saved_weights.items():
-            # Elimina los prefijos añadidos por FSDP, torch.compile y DDP
-            if key.startswith("_orig_mod.module.base_causallm."):
-                new_key = key.replace("_orig_mod.module.base_causallm.", "base_causallm.")
-            elif key.startswith("_orig_mod.base_causallm."):
-                new_key = key.replace("_orig_mod.base_causallm.", "base_causallm.")
-            elif key.startswith("module.base_causallm."):
-                new_key = key.replace("module.base_causallm.", "base_causallm.")
-            else:
-                new_key = key
-            cleaned_weights[new_key] = value
-        
-        # 3. Reemplaza el diccionario original por el limpio
-        saved_weights = cleaned_weights
-
-        print("Attempting to load cleaned checkpoint...")
-        
-        # Usamos strict=True para asegurarnos de que TODAS las claves coincidan.
-        # Si esto falla, significa que nuestra lógica de limpieza necesita un ajuste.
-        try:
-            model.load_state_dict(saved_weights, strict=True)
-            print("<All keys matched successfully>")
+        if configs.coconut and not any(
+            [k.startswith("base_causallm") for k in saved_weights.keys()]
+        ):
+            # we are loading a base model into coconut model
+            # e.g., for GSM8k, we used a SFTed model to skip the stage 0
             loaded = True
-        except RuntimeError as e:
-            print("!!! FAILED TO LOAD CHECKPOINT WITH strict=True !!!")
-            print("This likely means the key cleaning logic is incorrect for this checkpoint.")
-            print("Error details:", e)
-            print("Attempting to load with strict=False to see what matches...")
-            # Como último recurso, intenta cargar lo que se pueda
-            incompatible_keys = model.load_state_dict(saved_weights, strict=False)
-            print("Incompatible keys:", incompatible_keys)
-            loaded = True # Marcamos como cargado para evitar que se intente cargar de nuevo
+            print(model.load_state_dict(saved_weights, strict=False))
+
+        elif not configs.coconut and any(
+            [k.startswith("base_causallm") for k in saved_weights.keys()]
+        ):
+            raise ValueError("Cannot load coconut model weights into a causallm model")
+
+        elif configs.coconut and any(
+            [k.startswith("base_causallm") for k in saved_weights.keys()]
+        ):
+            # loading from preempted run
+            # will handle later
+            pass
+
+        else:
+            # resume or evaluate sft model
+            loaded = True
+            print(model.load_state_dict(saved_weights, strict=False))
 
     if not (configs.cot or configs.no_thoughts or configs.no_cot):
         # if we need new tokens, initialize their embeddings and lm heads
@@ -176,7 +164,7 @@ def main():
         model = Coconut(model, latent_id, start_id, end_id, tokenizer.eos_token_id)
 
     if configs.load_model_path != "None" and not loaded:
-        print(model.load_state_dict(saved_weights, strict=True))
+        print(model.load_state_dict(saved_weights, strict=False))
 
     print(f"Running FSDP on rank = {rank}, world size = {world_size}")
     model = model.to(rank)
@@ -200,8 +188,6 @@ def main():
         parallel_model = FSDP(
             model, auto_wrap_policy=llama_auto_wrap_policy, device_id=rank
         )
-
-    parallel_model = torch.compile(parallel_model, mode="reduce-overhead")
 
     del model
 
@@ -272,7 +258,7 @@ def main():
             dataset_gen_val,
             num_workers=1,
             pin_memory=True,
-            batch_size=3,
+            batch_size=1,
             collate_fn=collator,
             sampler=DistributedSampler(dataset_gen_val, shuffle=False),
         )
@@ -445,16 +431,8 @@ def main():
         total_length = len(valid_gen_dataloader)
 
         pbar = tqdm(
-            colour="blue",
-            desc=f"Test Accuracy",
-            total=total_length,
-            dynamic_ncols=True,
-            disable=(rank != 0) # Deshabilita la barra para todos los demás procesos
+            colour="blue", desc=f"Test Accuracy", total=total_length, dynamic_ncols=True
         )
-
-        pbar.update(1) # O pbar.update(len(batch['input_ids'])) si usas lotes
-        pbar.close()
-
         cor, cor_cot, total = (
             torch.tensor(0, device=rank),
             torch.tensor(0, device=rank),
@@ -463,45 +441,48 @@ def main():
 
         with torch.no_grad():
             parallel_model.module.eval()
-            for batch in valid_gen_dataloader: # 'idx' ya no es necesario aquí
-                
-                # Mueve el lote completo a la GPU
-                batch_indices = batch.pop("idx").cpu().tolist() # Guarda los índices y quítalos del lote
+            for idx, batch in enumerate(valid_gen_dataloader):
+                test_idx = batch["idx"][0]
+
                 batch = {
                     k: v.to(rank)
                     for k, v in batch.items()
-                    if v is not None and k != "position_ids"
+                    if v != None and k not in ["idx", "position_ids"]
                 }
+                # https://github.com/huggingface/transformers/issues/32492
 
-                # synced_gpus=True in FSDP mode...
-                # La función generate ahora procesará el lote entero a la vez
-                outputs = parallel_model.module.base_causallm.generate(
+                assert len(batch["input_ids"]) == 1
+                answer = answers_val[test_idx.cpu().item()]
+                answer_cot = cot_val[test_idx.cpu().item()]
+                question = question_val[test_idx.cpu().item()]
+
+                total += 1
+
+                # synced_gpus=True in FSDP mode, as we need to keep # forward pass the same on each device
+                outputs = parallel_model.module.generate(
                     **batch,
                     max_new_tokens=max_new_tokens,
-                    # synced_gpus=not configs.only_eval, # El generate de HF maneja esto internamente
+                    synced_gpus=not configs.only_eval,
                 )
 
-                # Decodifica todas las secuencias generadas en el lote
-                text_outputs = tokenizer.batch_decode(outputs, skip_special_tokens=True)
+                text_output = tokenizer.decode(outputs[0], skip_special_tokens=True)
+                answer_output = text_output.split("#")[-1].replace(",", "").strip()
+                cot_output = (
+                    ("\n".join(text_output.split("\n")[1:])).split("#")[0].strip()
+                )
 
-                # Itera sobre los resultados del lote para comparar con las respuestas correctas
-                for i, text_output in enumerate(text_outputs):
-                    # Obtiene el índice original de esta muestra
-                    original_idx = batch_indices[i]
-
-                    answer = answers_val[original_idx]
-                    answer_cot = cot_val[original_idx]
-                    
-                    answer_output = text_output.split("#")[-1].replace(",", "").strip()
-                    cot_output = (
-                        ("\n".join(text_output.split("\n")[1:])).split("#")[0].strip()
+                if idx < 5 and rank == 0:
+                    # print some examples
+                    print(
+                        f"Question {test_idx}: Answer = '{answer}' CoT = '{answer_cot}'"
                     )
+                    print(f"Full output: '{tokenizer.decode(outputs[0])}'")
+                    print(f"Extracted Output: '{answer_output}'")
 
-                    cor += (answer_output == answer)
-                    cor_cot += (cot_output == answer_cot)
-                    total += 1
-                
-                pbar.update(len(batch_indices)) # Actualiza la barra de progreso por el tamaño del lote
+                cor += answer_output == answer
+                cor_cot += cot_output == answer_cot
+
+                pbar.update(1)
                 pbar.set_description(
                     f"Test accuracy: {round(float(cor.detach().float() / total.detach().float()), 2)}"
                 )
