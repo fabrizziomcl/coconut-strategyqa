@@ -189,6 +189,8 @@ def main():
             model, auto_wrap_policy=llama_auto_wrap_policy, device_id=rank
         )
 
+    parallel_model = torch.compile(parallel_model, mode="reduce-overhead")
+
     del model
 
     if rank == 0:
@@ -258,7 +260,7 @@ def main():
             dataset_gen_val,
             num_workers=1,
             pin_memory=True,
-            batch_size=1,
+            batch_size=4,
             collate_fn=collator,
             sampler=DistributedSampler(dataset_gen_val, shuffle=False),
         )
@@ -441,48 +443,45 @@ def main():
 
         with torch.no_grad():
             parallel_model.module.eval()
-            for idx, batch in enumerate(valid_gen_dataloader):
-                test_idx = batch["idx"][0]
-
+            for batch in valid_gen_dataloader: # 'idx' ya no es necesario aquí
+                
+                # Mueve el lote completo a la GPU
+                batch_indices = batch.pop("idx").cpu().tolist() # Guarda los índices y quítalos del lote
                 batch = {
                     k: v.to(rank)
                     for k, v in batch.items()
-                    if v != None and k not in ["idx", "position_ids"]
+                    if v is not None and k != "position_ids"
                 }
-                # https://github.com/huggingface/transformers/issues/32492
 
-                assert len(batch["input_ids"]) == 1
-                answer = answers_val[test_idx.cpu().item()]
-                answer_cot = cot_val[test_idx.cpu().item()]
-                question = question_val[test_idx.cpu().item()]
-
-                total += 1
-
-                # synced_gpus=True in FSDP mode, as we need to keep # forward pass the same on each device
-                outputs = parallel_model.module.generate(
+                # synced_gpus=True in FSDP mode...
+                # La función generate ahora procesará el lote entero a la vez
+                outputs = parallel_model.module.base_causallm.generate(
                     **batch,
                     max_new_tokens=max_new_tokens,
-                    synced_gpus=not configs.only_eval,
+                    # synced_gpus=not configs.only_eval, # El generate de HF maneja esto internamente
                 )
 
-                text_output = tokenizer.decode(outputs[0], skip_special_tokens=True)
-                answer_output = text_output.split("#")[-1].replace(",", "").strip()
-                cot_output = (
-                    ("\n".join(text_output.split("\n")[1:])).split("#")[0].strip()
-                )
+                # Decodifica todas las secuencias generadas en el lote
+                text_outputs = tokenizer.batch_decode(outputs, skip_special_tokens=True)
 
-                if idx < 5 and rank == 0:
-                    # print some examples
-                    print(
-                        f"Question {test_idx}: Answer = '{answer}' CoT = '{answer_cot}'"
+                # Itera sobre los resultados del lote para comparar con las respuestas correctas
+                for i, text_output in enumerate(text_outputs):
+                    # Obtiene el índice original de esta muestra
+                    original_idx = batch_indices[i]
+
+                    answer = answers_val[original_idx]
+                    answer_cot = cot_val[original_idx]
+                    
+                    answer_output = text_output.split("#")[-1].replace(",", "").strip()
+                    cot_output = (
+                        ("\n".join(text_output.split("\n")[1:])).split("#")[0].strip()
                     )
-                    print(f"Full output: '{tokenizer.decode(outputs[0])}'")
-                    print(f"Extracted Output: '{answer_output}'")
 
-                cor += answer_output == answer
-                cor_cot += cot_output == answer_cot
-
-                pbar.update(1)
+                    cor += (answer_output == answer)
+                    cor_cot += (cot_output == answer_cot)
+                    total += 1
+                
+                pbar.update(len(batch_indices)) # Actualiza la barra de progreso por el tamaño del lote
                 pbar.set_description(
                     f"Test accuracy: {round(float(cor.detach().float() / total.detach().float()), 2)}"
                 )

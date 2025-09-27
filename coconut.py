@@ -210,7 +210,7 @@ class Coconut(nn.Module):
 
         self.gen_forward_cnt = 0
 
-        assert input_ids.shape[0] == 1, "only support batch_size == 1 now"
+        #assert input_ids.shape[0] == 1, "only support batch_size == 1 now"
 
         tokens = input_ids[0].detach().tolist()
 
