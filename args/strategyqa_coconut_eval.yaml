@@ -23,11 +23,11 @@ load_model_path: ./model/strategyqa-coconut/checkpoint_40
 seed: 0
 eval_stage_override: 3 
 resume: 0
-bf16: False
+bf16: True
 train_path: data/strategyqa_train.json
 val_path: data/strategyqa_test.json
 reset_optimizer: True
-batch_size_training: 8
+batch_size_training: 32
 debug: False
 gradient_accumulation_steps: 1
 num_epochs: 20
