@@ -102,6 +102,7 @@ def main():
 
     model = AutoModelForCausalLM.from_pretrained(configs.model_id)
     tokenizer = AutoTokenizer.from_pretrained(configs.model_id)
+    tokenizer.padding_side = 'left'
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.add_tokens("<|start-latent|>")
     tokenizer.add_tokens("<|end-latent|>")
@@ -113,9 +114,21 @@ def main():
     loaded = False
 
     if configs.load_model_path != "None":
-        saved_weights = torch.load(
-            configs.load_model_path, map_location=torch.device(rank)
-        )
+        cleaned_weights = {}
+        for key, value in saved_weights.items():
+            # Elimina los prefijos añadidos por FSDP, torch.compile y DDP
+            # El prefijo puede variar, así que probamos varios comunes
+            if key.startswith("_orig_mod.module.base_causallm."):
+                new_key = key.replace("_orig_mod.module.base_causallm.", "base_causallm.")
+            elif key.startswith("_orig_mod.base_causallm."):
+                new_key = key.replace("_orig_mod.base_causallm.", "base_causallm.")
+            elif key.startswith("module.base_causallm."):
+                new_key = key.replace("module.base_causallm.", "base_causallm.")
+            else:
+                new_key = key
+            cleaned_weights[new_key] = value
+
+        saved_weights = cleaned_weights
 
         if configs.coconut and not any(
             [k.startswith("base_causallm") for k in saved_weights.keys()]
@@ -123,7 +136,7 @@ def main():
             # we are loading a base model into coconut model
             # e.g., for GSM8k, we used a SFTed model to skip the stage 0
             loaded = True
-            print(model.load_state_dict(saved_weights, strict=False))
+            print(model.load_state_dict(saved_weights, strict=True))
 
         elif not configs.coconut and any(
             [k.startswith("base_causallm") for k in saved_weights.keys()]
