@@ -260,7 +260,7 @@ def main():
             dataset_gen_val,
             num_workers=1,
             pin_memory=True,
-            batch_size=4,
+            batch_size=3,
             collate_fn=collator,
             sampler=DistributedSampler(dataset_gen_val, shuffle=False),
         )
@@ -433,8 +433,16 @@ def main():
         total_length = len(valid_gen_dataloader)
 
         pbar = tqdm(
-            colour="blue", desc=f"Test Accuracy", total=total_length, dynamic_ncols=True
+            colour="blue",
+            desc=f"Test Accuracy",
+            total=total_length,
+            dynamic_ncols=True,
+            disable=(rank != 0) # Deshabilita la barra para todos los demás procesos
         )
+
+        pbar.update(1) # O pbar.update(len(batch['input_ids'])) si usas lotes
+        pbar.close()
+
         cor, cor_cot, total = (
             torch.tensor(0, device=rank),
             torch.tensor(0, device=rank),
