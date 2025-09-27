@@ -114,10 +114,15 @@ def main():
     loaded = False
 
     if configs.load_model_path != "None":
+        # 1. Carga los pesos del archivo
+        saved_weights = torch.load(
+            configs.load_model_path, map_location=torch.device(rank)
+        )
+
+        # 2. Limpia los pesos. ESTE ES EL LUGAR CORRECTO, DENTRO DEL `if`
         cleaned_weights = {}
         for key, value in saved_weights.items():
             # Elimina los prefijos añadidos por FSDP, torch.compile y DDP
-            # El prefijo puede variar, así que probamos varios comunes
             if key.startswith("_orig_mod.module.base_causallm."):
                 new_key = key.replace("_orig_mod.module.base_causallm.", "base_causallm.")
             elif key.startswith("_orig_mod.base_causallm."):
@@ -127,33 +132,27 @@ def main():
             else:
                 new_key = key
             cleaned_weights[new_key] = value
-
+        
+        # 3. Reemplaza el diccionario original por el limpio
         saved_weights = cleaned_weights
 
-        if configs.coconut and not any(
-            [k.startswith("base_causallm") for k in saved_weights.keys()]
-        ):
-            # we are loading a base model into coconut model
-            # e.g., for GSM8k, we used a SFTed model to skip the stage 0
+        print("Attempting to load cleaned checkpoint...")
+        
+        # Usamos strict=True para asegurarnos de que TODAS las claves coincidan.
+        # Si esto falla, significa que nuestra lógica de limpieza necesita un ajuste.
+        try:
+            model.load_state_dict(saved_weights, strict=True)
+            print("<All keys matched successfully>")
             loaded = True
-            print(model.load_state_dict(saved_weights, strict=True))
-
-        elif not configs.coconut and any(
-            [k.startswith("base_causallm") for k in saved_weights.keys()]
-        ):
-            raise ValueError("Cannot load coconut model weights into a causallm model")
-
-        elif configs.coconut and any(
-            [k.startswith("base_causallm") for k in saved_weights.keys()]
-        ):
-            # loading from preempted run
-            # will handle later
-            pass
-
-        else:
-            # resume or evaluate sft model
-            loaded = True
-            print(model.load_state_dict(saved_weights, strict=False))
+        except RuntimeError as e:
+            print("!!! FAILED TO LOAD CHECKPOINT WITH strict=True !!!")
+            print("This likely means the key cleaning logic is incorrect for this checkpoint.")
+            print("Error details:", e)
+            print("Attempting to load with strict=False to see what matches...")
+            # Como último recurso, intenta cargar lo que se pueda
+            incompatible_keys = model.load_state_dict(saved_weights, strict=False)
+            print("Incompatible keys:", incompatible_keys)
+            loaded = True # Marcamos como cargado para evitar que se intente cargar de nuevo
 
     if not (configs.cot or configs.no_thoughts or configs.no_cot):
         # if we need new tokens, initialize their embeddings and lm heads
@@ -177,7 +176,7 @@ def main():
         model = Coconut(model, latent_id, start_id, end_id, tokenizer.eos_token_id)
 
     if configs.load_model_path != "None" and not loaded:
-        print(model.load_state_dict(saved_weights, strict=False))
+        print(model.load_state_dict(saved_weights, strict=True))
 
     print(f"Running FSDP on rank = {rank}, world size = {world_size}")
     model = model.to(rank)
