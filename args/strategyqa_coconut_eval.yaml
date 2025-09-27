@@ -27,7 +27,7 @@ bf16: True
 train_path: data/strategyqa_train.json
 val_path: data/strategyqa_test.json
 reset_optimizer: True
-batch_size_training: 96
+batch_size_training: 80
 debug: False
 gradient_accumulation_steps: 1
 num_epochs: 20
