@@ -19,7 +19,7 @@ pad_latent_to_max: True
 save_only_improve: False
 uniform_prob: 0.0
 model_id: HuggingFaceTB/SmolLM2-135M
-# load_model_path: ./model/mathqa-coconut/checkpoint_47
+load_model_path: ./model/mathqa-coconut/checkpoint_20
 # load_model_path: ./model/mathqa-cot/checkpoint_28
 # load_model_path: ./model/gsm-coconut-old/checkpoint_3
 seed: 0
@@ -32,9 +32,9 @@ reset_optimizer: True
 batch_size_training: 32
 debug: False
 gradient_accumulation_steps: 1
-num_epochs: 50
+num_epochs: 20
 lr: !!float "3e-5"
 weight_decay: 0.01
 
-#bad_sample_load_model_path: ./model/mathqa-cot/checkpoint_1
-#good_sample_load_model_path: ./model/mathqa-cot/checkpoint_28
+bad_sample_load_model_path: ./model/mathqa-cot/checkpoint_1
+good_sample_load_model_path: ./model/mathqa-cot/checkpoint_13
