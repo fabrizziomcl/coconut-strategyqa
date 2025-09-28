@@ -1,0 +1,34 @@
+# need 4 gpus
+
+project: latent-cot-reasoning
+save_path: ./model
+name: strategyqa-no-cot
+
+only_eval: False
+
+coconut: False
+cot: False
+no_thoughts: False
+no_cot: True
+
+c_thought: 1
+epochs_per_stage: 5
+max_latent_stage: 6
+pad_latent_to_max: True
+
+save_only_improve: True
+uniform_prob: 0.0
+model_id: openai-community/gpt2
+load_model_path: None
+seed: 0
+resume: 0
+bf16: False
+train_path: data/strategyqa_train.json
+val_path: data/strategyqa_val.json
+reset_optimizer: True
+batch_size_training: 16
+debug: False
+gradient_accumulation_steps: 1
+num_epochs: 5
+lr: !!float "5e-5"
+weight_decay: 0.01

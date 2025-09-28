@@ -29,6 +29,6 @@ reset_optimizer: True
 batch_size_training: 8
 debug: False
 gradient_accumulation_steps: 1
-num_epochs: 10
+num_epochs: 20
 lr: !!float "5e-5"
 weight_decay: 0.01
