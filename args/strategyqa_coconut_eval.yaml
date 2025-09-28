@@ -19,7 +19,7 @@ pad_latent_to_max: True
 save_only_improve: False
 uniform_prob: 0.0
 model_id: HuggingFaceTB/SmolLM2-135M
-load_model_path: ./model/strategyqa-coconut/checkpoint_1
+load_model_path: ./model/strategyqa-coconut/checkpoint_20
 seed: 0
 eval_stage_override: 3 
 resume: 0
