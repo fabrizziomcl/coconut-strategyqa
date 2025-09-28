@@ -35,4 +35,4 @@ lr: !!float "1e-4"
 weight_decay: 0.01
 
 bad_sample_load_model_path: ./model/strategyqa-cot/checkpoint_1
-good_sample_load_model_path: ./model/strategyqa-cot/checkpoint_14
+good_sample_load_model_path: ./model/strategyqa-cot/checkpoint_18
