@@ -1,0 +1,40 @@
+# need 4 gpus
+
+project: latent-cot-reasoning
+save_path: ./model
+name: mathqa-coconut-eval
+
+only_eval: True
+
+coconut: True
+cot: False
+no_thoughts: False
+no_cot: False
+
+c_thought: 1
+epochs_per_stage: 5
+max_latent_stage: 6
+pad_latent_to_max: True
+
+save_only_improve: False
+uniform_prob: 0.0
+model_id: HuggingFaceTB/SmolLM2-135M
+# load_model_path: ./model/mathqa-coconut/checkpoint_47
+# load_model_path: ./model/mathqa-cot/checkpoint_28
+# load_model_path: ./model/gsm-coconut-old/checkpoint_3
+seed: 0
+resume: 0
+eval_stage_override: 3 
+bf16: True
+train_path: data/mathqa_train.json
+val_path: data/mathqa_val.json
+reset_optimizer: True
+batch_size_training: 32
+debug: False
+gradient_accumulation_steps: 1
+num_epochs: 50
+lr: !!float "3e-5"
+weight_decay: 0.01
+
+#bad_sample_load_model_path: ./model/mathqa-cot/checkpoint_1
+#good_sample_load_model_path: ./model/mathqa-cot/checkpoint_28
