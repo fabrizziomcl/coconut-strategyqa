@@ -1,6 +1,8 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # All rights reserved.
 
+#antes run_new.py
+
 import torch
 import torch.distributed
 import torch.optim as optim
@@ -43,7 +45,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="coconut")
     parser.add_argument("config_file")
-    # 可选参数：从命令行传入
+    
     parser.add_argument("--learning_rate", type=float, default=None, help="Override learning rate")
     parser.add_argument("--lamda", type=float, default=None, help="Override lamda")
     args = parser.parse_args()

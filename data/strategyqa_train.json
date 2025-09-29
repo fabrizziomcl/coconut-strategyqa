@@ -141,8 +141,8 @@
     "answer": "No"
   },
   {
-    "question": "When the shuttle Columbia 11 landed, was it the season for Christmas carols?",
-    "steps": [
+    "question": "When the shuttle Columbia11 landed, was it the season for Christmas carols?",
+    "steps": [ 
       "The Columbia 11 shuttle landed on December 10th 1990.",
       "Christmas is celebrated during the month of December every year."
     ],

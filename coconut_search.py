@@ -47,18 +47,17 @@ class Coconut(nn.Module):
 
     def update_embedding(self, original_embedding):
         """
-        输入:
+        :
             original_embedding: torch.Tensor, shape = (hidden_size,), requires_grad=True
-        输出:
+        :
             updated_embedding: torch.Tensor, shape = (hidden_size,)
-        功能:
-            使用 good / bad 模型分别对该 embedding 做 forward，
-            根据两者输出的差异构造梯度方向，并更新 embedding。
+        :
+            good / bad 
         """
 
         with torch.enable_grad():
 
-            # ===== [1] 准备 embedding =====
+            # ===== [1] embedding =====
             original_embedding = original_embedding.detach().clone().requires_grad_(True)  # (hidden_size,)
             input_embeds = original_embedding.view(1, 1, -1)  # (1, 1, hidden_size)
 
@@ -70,7 +69,7 @@ class Coconut(nn.Module):
             good_hidden = good_outputs.hidden_states[-1][:, -1, :]  # (1, hidden_size)
             bad_hidden = bad_outputs.hidden_states[-1][:, -1, :]    # (1, hidden_size)
 
-            # 注意这里 original_embedding 是 (hidden_size,)，需要 reshape 成 (1, hidden_size)
+            # original_embedding (hidden_size,) reshape (1, hidden_size)
             emb = original_embedding.view(1, -1)
 
             loss = (
@@ -78,7 +77,7 @@ class Coconut(nn.Module):
                 torch.nn.functional.mse_loss(emb, bad_hidden.detach())
             )
 
-            # ===== [4] 求梯度并更新 =====
+            # ===== [4] =====
             grads = torch.autograd.grad(loss, original_embedding, retain_graph=False, create_graph=False)[0]
             # print('grads: ', grads)
             updated_embedding = original_embedding - self.learning_rate * grads
@@ -208,26 +207,26 @@ class Coconut(nn.Module):
                 # # replace it with the preceding last hidden states
                 # tensor_list[batch_idx][token_idx] = hidden_states[batch_idx, token_idx - 1 - hidden_states_offset, :]
                 # ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-                # 获取当前 latent token embedding
+                # latent token embedding
                 latent_embedding = hidden_states[batch_idx, token_idx - 1 - hidden_states_offset, :]
                 # print('====================================================================================================================================================================================================================================================================')
                 # print('latent_embedding: ', latent_embedding)
                 # print('latent_embedding.shape: ', latent_embedding.shape)
 
-                # 使用你的评估器（evaluator）进行更新
+                #（evaluator）
                 updated_embedding = self.update_embedding(latent_embedding)
                 # updated_embedding = latent_embedding
 
-                # Res-style 累加前一步 latent
+                # Res-style latent
                 if pass_idx > 0:
                     new_latent = 1/(1+self.lamda)*(updated_embedding + self.lamda*residual_latents[batch_idx])
                 else:
                     new_latent = updated_embedding
 
-                # 保存当前 latent，供下一个 step 使用
-                residual_latents[batch_idx] = new_latent.detach()  # 避免梯度累积
+                # latent step 
+                residual_latents[batch_idx] = new_latent.detach() 
 
-                # 替换原来的 latent token embedding
+                # latent token embedding
                 # new_latent = updated_embedding
 
                 tensor_list[batch_idx][token_idx] = new_latent
@@ -385,18 +384,17 @@ class Coconut_step(nn.Module):
 
     def update_embedding(self, original_embedding):
         """
-        输入:
+        :
             original_embedding: torch.Tensor, shape = (hidden_size,), requires_grad=True
-        输出:
+        :
             updated_embedding: torch.Tensor, shape = (hidden_size,)
-        功能:
-            使用 good / bad 模型分别对该 embedding 做 forward，
-            根据两者输出的差异构造梯度方向，并更新 embedding。
+        :
+            good / bad  
         """
 
         with torch.enable_grad():
 
-            # ===== [1] 准备 embedding =====
+            # ===== [1] embedding =====
             original_embedding = original_embedding.detach().clone().requires_grad_(True)  # (hidden_size,)
             input_embeds = original_embedding.view(1, 1, -1)  # (1, 1, hidden_size)
 
@@ -408,7 +406,7 @@ class Coconut_step(nn.Module):
             good_hidden = good_outputs.hidden_states[-1][:, -1, :]  # (1, hidden_size)
             bad_hidden = bad_outputs.hidden_states[-1][:, -1, :]    # (1, hidden_size)
 
-            # 注意这里 original_embedding 是 (hidden_size,)，需要 reshape 成 (1, hidden_size)
+            # original_embedding (hidden_size,) reshape (1, hidden_size)
             emb = original_embedding.view(1, -1)
 
             loss = (
@@ -416,7 +414,7 @@ class Coconut_step(nn.Module):
                 torch.nn.functional.mse_loss(emb, bad_hidden.detach())
             )
 
-            # ===== [4] 求梯度并更新 =====
+            # ===== [4] =====
             grads = torch.autograd.grad(loss, original_embedding, retain_graph=False, create_graph=False)[0]
             # print('grads: ', grads)
             updated_embedding = original_embedding - self.learning_rate * grads
@@ -549,26 +547,26 @@ class Coconut_step(nn.Module):
                 # # replace it with the preceding last hidden states
                 # tensor_list[batch_idx][token_idx] = hidden_states[batch_idx, token_idx - 1 - hidden_states_offset, :]
                 # ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-                # 获取当前 latent token embedding
+                # latent token embedding
                 latent_embedding = hidden_states[batch_idx, token_idx - 1 - hidden_states_offset, :]
                 # print('====================================================================================================================================================================================================================================================================')
                 # print('latent_embedding: ', latent_embedding)
                 # print('latent_embedding.shape: ', latent_embedding.shape)
 
-                # 使用你的评估器（evaluator）进行更新
+                # （evaluator）
                 updated_embedding = self.update_embedding(latent_embedding)
                 # updated_embedding = latent_embedding
 
-                # Res-style 累加前一步 latent
+                # Res-style latent
                 if pass_idx > 0:
                     new_latent = 1/(1+self.lamda)*(updated_embedding + self.lamda*residual_latents[batch_idx])
                 else:
                     new_latent = updated_embedding
 
-                # 保存当前 latent，供下一个 step 使用
-                residual_latents[batch_idx] = new_latent.detach()  # 避免梯度累积
+                # latent, step
+                residual_latents[batch_idx] = new_latent.detach() 
 
-                # 替换原来的 latent token embedding
+                # latent token embedding
                 # new_latent = updated_embedding
 
                 tensor_list[batch_idx][token_idx] = new_latent
