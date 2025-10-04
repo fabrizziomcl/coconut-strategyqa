@@ -18,7 +18,7 @@ pad_latent_to_max: True
 
 save_only_improve: True
 uniform_prob: 0.0
-model_id: HuggingFaceTB/SmolLM2-135M
+model_id: Shekswess/trlm-135m #HuggingFaceTB/SmolLM2-135M
 load_model_path: None
 seed: 0
 resume: 0
