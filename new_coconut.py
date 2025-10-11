@@ -35,11 +35,7 @@ class Coconut(nn.Module):
 
         # Acceder a la capa de embeddings
         # Si base_causallm es un modelo PEFT (base + LoRA), la estructura puede cambiar ligeramente
-        # PEFT suele añadir una capa .base_model que contiene el modelo original
         # Intentamos acceder a la capa de embeddings de la forma más robusta posible
-        # El modelo base (Qwen3) no es GPT2, por lo que la condición original no aplica
-        # Usamos el método genérico
-        # Verificar si es un modelo PEFT (tiene base_model)
         if hasattr(self.base_causallm, 'base_model'):
              # Es un modelo PEFT, acceder a la capa de embeddings a través de base_model
              self.embedding = self.base_causallm.base_model.get_input_embeddings()
@@ -187,38 +183,7 @@ class Coconut(nn.Module):
         # Generar tokens restantes
         for _ in range(max_new_tokens - 1):
             # Llamada directa al modelo base (base + LoRA) sin la lógica de tokens latentes de Coconut.forward
-            # Coconut.generate no debería inyectar tokens latentes durante la generación estándar,
-            # solo debería usar su lógica si los tokens latentes están presentes en el input_ids inicial.
-            # Si el input_ids inicial no tiene tokens latentes, este loop debería ser simple.
-            # Sin embargo, Coconut.modify_forward_for_generation no existe en el código original.
-            # La implementación original de generate en Coconut aplica la lógica completa de Coconut.forward.
-            # Esto es problemático porque forward espera *tokens latentes* en el input_ids para activar su lógica.
-            # Si se llama a generate con un input_ids que no contiene tokens latentes, Coconut.forward
-            # se comporta como el modelo base, pero el loop aquí llama a base_causallm directamente,
-            # lo cual es inconsistente con la lógica de forward.
-            # Para mantener la consistencia y la lógica de Coconut durante la generación,
-            # DEBEMOS llamar a self.forward o replicar su lógica aquí si los tokens latentes aparecen.
-            # La implementación original en Coconut.generate es inconsistente con su forward.
-            # La siguiente línea llama directamente al modelo base, lo cual ignora la lógica de Coconut.
-            # outputs = self.base_causallm(inputs_embeds=new_inputs_embeds) # INCORRECTO para Coconut
-
-            # Para ser fiel a Coconut, si el token generado es un token latente, la lógica de forward debería aplicarse.
-            # Pero esto complica enormemente la generación.
-            # La forma más simple y consistente es llamar a self.forward iterativamente si esperamos que Coconut
-            # maneje tokens latentes *durante* la generación, lo cual es raro.
-            # Lo más común es que Coconut maneje tokens latentes *en el input* y luego genere normalmente.
-            # Supongamos que Coconut.generate *debería* comportarse como el modelo base una vez que
-            # se ha procesado el input inicial (que puede contener tokens latentes).
-            # Entonces, la lógica de inyección ocurre en el primer `self.forward` arriba.
-            # Para la generación subsiguiente, llamamos al modelo base directamente, pero solo si
-            # el token generado no es un token latente. Si lo es, necesitamos una lógica más compleja o
-            # pre-procesar el input para inyectar los estados ocultos antes de la generación estándar.
-            # Dado que el código original de Coconut.generate llama a base_causallm directamente,
-            # lo haremos aquí también, asumiendo que la inyección ocurre en el input inicial.
-            # ESTA ES UNA LIMITACIÓN/INTERPRETACIÓN del código original.
-            # Si Coconut espera que tokens latentes aparezcan *durante* la generación, esta implementación es insuficiente.
-
-            # --- OPCIÓN 1: Comportamiento simple (como el original, asumiendo inyección en input) ---
+            # Ver comentario en run.py sobre la consistencia de Coconut.generate
             outputs = self.base_causallm(inputs_embeds=new_inputs_embeds)
             self.gen_forward_cnt += 1
             next_token = torch.argmax(outputs.logits[0, -1]).item()
@@ -227,13 +192,6 @@ class Coconut(nn.Module):
             tokens.append(next_token)
             new_token_embed = self.embedding(torch.tensor(next_token, device=input_ids.device)).view(1, 1, -1)
             new_inputs_embeds = torch.cat((new_inputs_embeds, new_token_embed), dim=1)
-
-            # --- OPCIÓN 2: Comportamiento complejo (si tokens latentes pueden aparecer durante generación) ---
-            # if next_token == self.latent_token_id:
-            #    # Lógica compleja para manejar token latente durante generación
-            #    # Esto requeriría reestructurar significativamente generate()
-            #    # y posiblemente almacenar estado intermedio del forward pass anterior.
-            #    # No implementado aquí por complejidad.
 
         # Sincronizar pasos forward en DDP
         if synced_gpus:
@@ -247,15 +205,23 @@ class Coconut(nn.Module):
         else:
             return result_tokens
 
-    # Métodos auxiliares para mantener el estado de entrenamiento/evaluación
+    # --- MÉTODOS CORREGIDOS ---
     def train(self, mode=True):
-        super().train(mode)
+        """
+        Sobrescribe el método train para propagar el modo al modelo base (base + LoRA).
+        Acepta el argumento 'mode' y lo pasa al modelo base.
+        """
+        super(Coconut, self).train(mode) # Llama al train de nn.Module con el modo
         # Importante: entrenar también el modelo base (base + LoRA)
         self.base_causallm.train(mode)
-        return self
+        return self # Devuelve self como nn.Module.train() lo hace
 
     def eval(self):
-        super().eval()
+        """
+        Sobrescribe el método eval para propagar el modo al modelo base (base + LoRA).
+        """
+        super(Coconut, self).eval() # Llama al eval de nn.Module
         # Importante: evaluar también el modelo base (base + LoRA)
         self.base_causallm.eval()
-        return self
+        return self # Devuelve self como nn.Module.eval() lo hace
+    # --- FIN MÉTODOS CORREGIDOS ---
