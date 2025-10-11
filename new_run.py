@@ -27,7 +27,7 @@ from dataset import (
 )
 
 # --- Importar Coconut modificado ---
-from coconut import Coconut # Asumiendo que Coconut está en coconut.py
+from new_coconut import Coconut # Asumiendo que Coconut está en coconut.py
 
 # --- Función para inicializar el entorno distribuido ---
 def init_distributed():

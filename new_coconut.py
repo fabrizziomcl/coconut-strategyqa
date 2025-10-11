@@ -225,4 +225,3 @@ class Coconut(nn.Module):
         self.base_causallm.eval()
         return self # Devuelve self como nn.Module.eval() lo hace
     # --- FIN MÉTODOS CORREGIDOS ---
-
