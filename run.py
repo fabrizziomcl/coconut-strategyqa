@@ -213,7 +213,7 @@ def main():
     if "gsm" in configs.val_path:
         max_new_tokens = 64
     else:
-        max_new_tokens = 128
+        max_new_tokens = 512
 
     total_train_steps = 0
 

@@ -18,7 +18,7 @@ pad_latent_to_max: True
 
 save_only_improve: False
 uniform_prob: 0.0
-model_id: Shekswess/trlm-135m #HuggingFaceTB/SmolLM2-135M
+model_id: Qwen/Qwen3-0.6B #Shekswess/trlm-135m #HuggingFaceTB/SmolLM2-135M
 load_model_path: ./model/strategyqa-coconut/checkpoint_20
 seed: 0
 eval_stage_override: 3 
@@ -30,7 +30,7 @@ reset_optimizer: True
 batch_size_training: 32
 debug: False
 gradient_accumulation_steps: 1
-num_epochs: 20
+num_epochs: 10
 lr: !!float "1e-4"
 weight_decay: 0.01
 
