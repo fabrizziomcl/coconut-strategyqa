@@ -18,7 +18,7 @@ import gc
 import argparse
 import functools
 from utils import Config, set_seed # Asumiendo que utils.py existe y tiene estas funciones
-from coconut import Coconut
+
 from dataset import (
     get_dataset,
     get_question_latent_dataset,
@@ -26,20 +26,8 @@ from dataset import (
     MyCollator,
 )
 
-from tqdm import tqdm
-from copy import copy
-import itertools
-import os, sys
-import yaml
-import json
-import gc
-import argparse
-import functools
-from utils import Config, set_seed
-
-
 # --- Importar Coconut modificado ---
-from new_coconut import Coconut # Este debe ser el Coconut modificado
+from coconut import Coconut # Asumiendo que Coconut está en coconut.py
 
 # --- Función para inicializar el entorno distribuido ---
 def init_distributed():
@@ -62,42 +50,44 @@ def init_distributed():
 # --- Función para configurar el modelo con LoRA y cuantización ---
 def setup_model_with_lora_and_quantization(configs, rank):
     """Carga el modelo, aplica cuantización 4-bit y LoRA."""
+    # Corrección: Uso de getattr para bf16, no fp16 en bnb_4bit_compute_dtype
+    bnb_4bit_compute_dtype = torch.bfloat16 if getattr(configs, 'bf16', False) else torch.float16
     bnb_config = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_use_double_quant=True,
         bnb_4bit_quant_type="nf4",
-        bnb_4bit_compute_dtype=torch.bfloat16 if configs.get('bf16', False) else torch.float16,
+        bnb_4bit_compute_dtype=bnb_4bit_compute_dtype, # Corrección aquí
     )
 
-    print(f"[Rank {rank}] Cargando modelo base '{configs.model_id}' con cuantización 4-bit...")
+    print(f"[Rank {rank}] Cargando modelo base '{getattr(configs, 'model_id', 'unknown_model')}' con cuantización 4-bit...")
     model = AutoModelForCausalLM.from_pretrained(
-        configs.model_id,
+        getattr(configs, 'model_id', 'unknown_model'),
         quantization_config=bnb_config,
         device_map={"": rank}, # Mapea a la GPU local
         trust_remote_code=True,
-        torch_dtype=torch.bfloat16 if configs.get('bf16', False) else torch.float16,
+        torch_dtype=bnb_4bit_compute_dtype, # Corrección aquí: usar bnb_4bit_compute_dtype
     )
 
     # Preparar el modelo para entrenamiento con k-bit (requerido para cuantización)
     model = prepare_model_for_kbit_training(model)
 
-    if configs.get('use_lora', False):
+    if getattr(configs, 'use_lora', False): # Cambia esta línea
         print(f"[Rank {rank}] Aplicando LoRA...")
         lora_config = LoraConfig(
             task_type=TaskType.CAUSAL_LM,
             inference_mode=False,
-            r=configs.get('lora_r', 16),
-            lora_alpha=configs.get('lora_alpha', 32),
-            lora_dropout=configs.get('lora_dropout', 0.1),
-            target_modules=configs.get('lora_target_modules', ["q_proj", "v_proj"]),
+            r=getattr(configs, 'lora_r', 16),      # Cambia esta línea
+            lora_alpha=getattr(configs, 'lora_alpha', 32), # Cambia esta línea
+            lora_dropout=getattr(configs, 'lora_dropout', 0.1), # Cambia esta línea
+            target_modules=getattr(configs, 'lora_target_modules', ["q_proj", "v_proj"]), # Cambia esta línea
         )
         model = get_peft_model(model, lora_config)
         if rank == 0:
-            model.print_trainable_parameters() # Muestra cuántos parámetros se entrenan
+            model.print_trainable_parameters()
     else:
         print(f"[Rank {rank}] LoRA no está habilitado. Continuando con modelo cuantizado sin LoRA.")
 
-    return model
+    return model # Corrección: Asegurar que la función retorne el modelo
 
 def main():
     parser = argparse.ArgumentParser(description="coconut")
@@ -115,28 +105,28 @@ def main():
         print("Config:", config_dict)
 
     configs = Config(config_dict)
-    set_seed(configs.seed)
-    save_dir = os.path.join(configs.save_path, configs.name)
+    set_seed(getattr(configs, 'seed', 42)) # Cambio a getattr
+    save_dir = os.path.join(getattr(configs, 'save_path', './checkpoints'), getattr(configs, 'name', 'default_run')) # Cambio a getattr
 
     if not os.path.exists(save_dir) and rank == 0:
         os.makedirs(save_dir)
 
     # --- CARGA DE DATOS ---
     if rank == 0:
-        raw_val_data = json.load(open(configs.val_path))
+        raw_val_data = json.load(open(getattr(configs, 'val_path', 'default_val_path.json'))) # Cambio a getattr
         question_val = [d["question"] for d in raw_val_data]
         answers_val = [d["answer"].replace(",", "").strip() for d in raw_val_data]
         cot_val = ["\n".join(d["steps"]) for d in raw_val_data]
     else:
         # Ranks > 0 pueden cargar datos localmente si es necesario para generación
         # Para este ejemplo, asumimos que los datos de validación se pueden cargar en cada rank
-        raw_val_data = json.load(open(configs.val_path))
+        raw_val_data = json.load(open(getattr(configs, 'val_path', 'default_val_path.json'))) # Cambio a getattr
         question_val = [d["question"] for d in raw_val_data]
         answers_val = [d["answer"].replace(",", "").strip() for d in raw_val_data]
         cot_val = ["\n".join(d["steps"]) for d in raw_val_data]
 
     # --- TOKENIZER ---
-    tokenizer = AutoTokenizer.from_pretrained(configs.model_id)
+    tokenizer = AutoTokenizer.from_pretrained(getattr(configs, 'model_id', 'unknown_model')) # Cambio a getattr
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.add_tokens("<|start-latent|>")
     tokenizer.add_tokens("<|end-latent|>")
@@ -150,11 +140,12 @@ def main():
 
     # --- CARGA DE PESOS (si corresponde) ---
     loaded = False
-    if configs.load_model_path != "None":
-        print(f"[Rank {rank}] Cargando pesos desde {configs.load_model_path}...")
+    load_model_path = getattr(configs, 'load_model_path', 'None') # Cambio a getattr
+    if load_model_path != "None":
+        print(f"[Rank {rank}] Cargando pesos desde {load_model_path}...")
         try:
             # Intenta cargar como un checkpoint de PEFT (modelo base + LoRA)
-            model.load_adapter(configs.load_model_path, adapter_name="default")
+            model.load_adapter(load_model_path, adapter_name="default")
             print(f"[Rank {rank}] Cargados pesos del adaptador LoRA.")
             loaded = True
         except Exception as e1:
@@ -162,7 +153,7 @@ def main():
             try:
                 # Si falla, intenta cargar como state_dict del modelo completo (base + LoRA)
                 saved_weights = torch.load(
-                    configs.load_model_path, map_location=torch.device(local_rank)
+                    load_model_path, map_location=torch.device(local_rank)
                 )
                 print(f"[Rank {rank}] Cargando state_dict...")
                 load_result = model.load_state_dict(saved_weights, strict=True)
@@ -170,13 +161,13 @@ def main():
                 loaded = True
             except Exception as e2:
                 print(f"[Rank {rank}] Error cargando state_dict completo: {e2}")
-                raise ValueError(f"[Rank {rank}] No se pudo cargar el modelo desde {configs.load_model_path}")
+                raise ValueError(f"[Rank {rank}] No se pudo cargar el modelo desde {load_model_path}")
 
 
     # --- COCONUT ---
     # Envuelve el modelo base (potencialmente LoRA-ficado) con Coconut
     # Coconut debe ser compatible con el modelo base envuelto por PEFT
-    if configs.coconut:
+    if getattr(configs, 'coconut', False): # Cambio a getattr
         print(f"[Rank {rank}] Aplicando Coconut wrapper...")
         # Pasamos el modelo base (base + LoRA si se aplicó) a Coconut
         # Coconut ahora manejará este modelo envuelto
@@ -194,33 +185,33 @@ def main():
 
     # --- DATASETS Y DATALOADERS ---
     base_dataset_valid = get_dataset(
-        configs.val_path, tokenizer, max_size=32 if configs.debug else 100000000
+        getattr(configs, 'val_path', 'default_val_path.json'), tokenizer, max_size=32 if getattr(configs, 'debug', False) else 100000000 # Cambio a getattr
     )
 
-    if not configs.only_eval:
+    if not getattr(configs, 'only_eval', False): # Cambio a getattr
         base_dataset_train = get_dataset(
-            configs.train_path, tokenizer, max_size=5000 if configs.debug else 100000000
+            getattr(configs, 'train_path', 'default_train_path.json'), tokenizer, max_size=5000 if getattr(configs, 'debug', False) else 100000000 # Cambio a getattr
         )
 
-    max_new_tokens = 64 if "gsm" in configs.val_path else 512
+    max_new_tokens = 64 if "gsm" in getattr(configs, 'val_path', 'default_val_path.json') else 512 # Cambio a getattr
 
     # --- OPTIMIZADOR ---
     trainable_params = [p for p in parallel_model.parameters() if p.requires_grad]
     if rank == 0:
         print(f"Número total de parámetros entrenables: {sum(p.numel() for p in trainable_params)}")
 
-    if configs.reset_optimizer:
+    if getattr(configs, 'reset_optimizer', False): # Cambio a getattr
         optimizer = None
     else:
         optimizer = optim.AdamW(
             trainable_params,
-            lr=configs.lr,
-            weight_decay=configs.weight_decay,
+            lr=getattr(configs, 'lr', 5e-5), # Cambio a getattr
+            weight_decay=getattr(configs, 'weight_decay', 0.01), # Cambio a getattr
         )
 
     # --- WandB ---
-    if not configs.debug and not configs.only_eval and rank == 0:
-        wandb_run = wandb.init(project=configs.project, name=configs.name)
+    if not getattr(configs, 'debug', False) and not getattr(configs, 'only_eval', False) and rank == 0: # Cambio a getattr
+        wandb_run = wandb.init(project=getattr(configs, 'project', 'default_project'), name=getattr(configs, 'name', 'default_run')) # Cambio a getattr
         wandb_run.config.update(configs, allow_val_change=True)
         text_table = wandb.Table(columns=["step", "text"])
     else:
@@ -231,9 +222,9 @@ def main():
     total_train_steps = 0
     collator = MyCollator(tokenizer, latent_id=latent_id, label_pad_token_id=-100)
 
-    for epoch in range(configs.resume, configs.num_epochs):
+    for epoch in range(getattr(configs, 'resume', 0), getattr(configs, 'num_epochs', 1)): # Cambio a getattr
         scheduled_stage = (
-            0 if (configs.cot or configs.no_cot) else epoch // configs.epochs_per_stage
+            0 if (getattr(configs, 'cot', False) or getattr(configs, 'no_cot', False)) else epoch // getattr(configs, 'epochs_per_stage', 1) # Cambio a getattr
         )
 
         dataset_gen_val = get_question_latent_dataset(
@@ -243,7 +234,7 @@ def main():
             start_id,
             latent_id,
             end_id,
-            no_special_marker=configs.cot or configs.no_cot or configs.no_thoughts,
+            no_special_marker=getattr(configs, 'cot', False) or getattr(configs, 'no_cot', False) or getattr(configs, 'no_thoughts', False), # Cambio a getattr
         )
 
         valid_gen_dataloader = torch.utils.data.DataLoader(
@@ -255,7 +246,7 @@ def main():
             sampler=DistributedSampler(dataset_gen_val, shuffle=False) if world_size > 1 else None,
         )
 
-        if not configs.only_eval:
+        if not getattr(configs, 'only_eval', False): # Cambio a getattr
             dataset_train = get_cot_latent_dataset(
                 scheduled_stage,
                 base_dataset_train,
@@ -263,7 +254,7 @@ def main():
                 start_id,
                 latent_id,
                 end_id,
-                no_special_marker=configs.cot or configs.no_cot or configs.no_cot,
+                no_special_marker=getattr(configs, 'cot', False) or getattr(configs, 'no_cot', False) or getattr(configs, 'no_thoughts', False), # Cambio a getattr
                 shuffle=True,
             )
 
@@ -272,7 +263,7 @@ def main():
                 num_workers=1,
                 shuffle=False,
                 pin_memory=True,
-                batch_size=configs.batch_size_training,
+                batch_size=getattr(configs, 'batch_size_training', 1), # Cambio a getattr
                 collate_fn=collator,
                 sampler=DistributedSampler(dataset_train, shuffle=True) if world_size > 1 else torch.utils.data.RandomSampler(dataset_train),
             )
@@ -284,7 +275,7 @@ def main():
                 start_id,
                 latent_id,
                 end_id,
-                no_special_marker=configs.cot or configs.no_cot or configs.no_cot,
+                no_special_marker=getattr(configs, 'cot', False) or getattr(configs, 'no_cot', False) or getattr(configs, 'no_thoughts', False), # Cambio a getattr
             )
 
             valid_loss_dataloader = torch.utils.data.DataLoader(
@@ -292,24 +283,24 @@ def main():
                 num_workers=1,
                 shuffle=False,
                 pin_memory=True,
-                batch_size=configs.batch_size_training,
+                batch_size=getattr(configs, 'batch_size_training', 1), # Cambio a getattr
                 collate_fn=collator,
                 sampler=DistributedSampler(dataset_loss_val, shuffle=False) if world_size > 1 else None,
             )
 
-            if configs.reset_optimizer:
+            if getattr(configs, 'reset_optimizer', False): # Cambio a getattr
                  if optimizer is not None:
                      del optimizer
                  trainable_params = [p for p in parallel_model.parameters() if p.requires_grad]
                  optimizer = optim.AdamW(
                      trainable_params,
-                     lr=configs.lr,
-                     weight_decay=configs.weight_decay,
+                     lr=getattr(configs, 'lr', 5e-5), # Cambio a getattr
+                     weight_decay=getattr(configs, 'weight_decay', 0.01), # Cambio a getattr
                  )
 
             parallel_model.train()
 
-            total_length = len(train_dataloader) // configs.gradient_accumulation_steps
+            total_length = len(train_dataloader) // getattr(configs, 'gradient_accumulation_steps', 1) # Cambio a getattr
             pbar = tqdm(
                 colour="blue",
                 desc=f"Training Epoch: {epoch+1}",
@@ -341,10 +332,10 @@ def main():
                 batch = {key: batch[key].to(local_rank) for key in batch.keys() if key != "idx"}
 
                 outputs = parallel_model(**batch)
-                loss = outputs.loss / configs.gradient_accumulation_steps
+                loss = outputs.loss / getattr(configs, 'gradient_accumulation_steps', 1) # Cambio a getattr
                 loss.backward()
 
-                if (step + 1) % configs.gradient_accumulation_steps == 0 or step == len(train_dataloader) - 1:
+                if (step + 1) % getattr(configs, 'gradient_accumulation_steps', 1) == 0 or step == len(train_dataloader) - 1: # Cambio a getattr
                     optimizer.step()
                     optimizer.zero_grad()
                     pbar.update(1)
@@ -353,13 +344,13 @@ def main():
                     log_dict = {
                         "train/epoch": epoch + 1,
                         "train/step": epoch * len(train_dataloader) + step,
-                        "train/loss": loss.detach().float() * configs.gradient_accumulation_steps,
+                        "train/loss": loss.detach().float() * getattr(configs, 'gradient_accumulation_steps', 1), # Cambio a getattr
                     }
                     wandb_run.log(log_dict)
 
                 pbar.set_description(
-                    f"Training Epoch: {epoch+1}/{configs.num_epochs}, batch {step}/{len(train_dataloader)} "
-                    f"(loss: {round(float(loss.detach().float() * configs.gradient_accumulation_steps), 4)})"
+                    f"Training Epoch: {epoch+1}/{getattr(configs, 'num_epochs', 1)}, batch {step}/{len(train_dataloader)} " # Cambio a getattr
+                    f"(loss: {round(float(loss.detach().float() * getattr(configs, 'gradient_accumulation_steps', 1)), 4)})" # Cambio a getattr
                 )
             pbar.close()
 
@@ -368,9 +359,9 @@ def main():
 
             # --- GUARDAR CHECKPOINT ---
             if (
-                not configs.save_only_improve
-                and not configs.debug
-                and not configs.only_eval
+                not getattr(configs, 'save_only_improve', False) # Cambio a getattr
+                and not getattr(configs, 'debug', False) # Cambio a getattr
+                and not getattr(configs, 'only_eval', False) # Cambio a getattr
             ):
                 if rank == 0:
                     # Guardar el modelo PEFT (base + LoRA)
@@ -378,7 +369,7 @@ def main():
                     # Para PEFT, usamos save_pretrained
                     model_to_save = parallel_model.module if hasattr(parallel_model, 'module') else parallel_model
                     # Verificar si el modelo es un modelo PEFT (tiene el método save_pretrained de PEFT)
-                    if hasattr(model_to_save, 'save_pretrained') and not configs.coconut: # Si Coconut está activo, puede interferir
+                    if hasattr(model_to_save, 'save_pretrained') and not getattr(configs, 'coconut', False): # Si Coconut está activo, puede interferir # Cambio a getattr
                          model_to_save.save_pretrained(os.path.join(save_dir, f"checkpoint_{epoch + 1}"))
                          print(f"[Rank {rank}] Guardando checkpoint LoRA en {os.path.join(save_dir, f'checkpoint_{epoch + 1}')}")
                     else: # Guardar el modelo completo (base + LoRA + Coconut wrapper)
@@ -486,11 +477,11 @@ def main():
                 wandb_run.log({"eval/acc": acc, "eval/cot_em": cot_em})
 
             # --- GUARDAR MEJOR CHECKPOINT ---
-            if acc > best_acc and configs.save_only_improve and not configs.debug and not configs.only_eval:
+            if acc > best_acc and getattr(configs, 'save_only_improve', False) and not getattr(configs, 'debug', False) and not getattr(configs, 'only_eval', False): # Cambio a getattr
                 best_acc = acc
                 if rank == 0:
                     model_to_save = parallel_model.module if hasattr(parallel_model, 'module') else parallel_model
-                    if hasattr(model_to_save, 'save_pretrained') and not configs.coconut:
+                    if hasattr(model_to_save, 'save_pretrained') and not getattr(configs, 'coconut', False): # Cambio a getattr
                          model_to_save.save_pretrained(os.path.join(save_dir, "best_checkpoint"))
                          print(f"[Rank {rank}] Guardando MEJOR checkpoint LoRA en {os.path.join(save_dir, 'best_checkpoint')}")
                     else:
@@ -501,7 +492,7 @@ def main():
         if world_size > 1:
             dist.barrier()
 
-        if configs.only_eval:
+        if getattr(configs, 'only_eval', False): # Cambio a getattr
             break
 
     if rank == 0 and wandb_run:

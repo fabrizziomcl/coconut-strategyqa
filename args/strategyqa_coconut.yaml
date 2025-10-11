@@ -2,9 +2,16 @@
 
 project: latent-cot-reasoning
 save_path: ./model
-name: strategyqa-coconut
+name: qwen3_06b_coconut_lora_4bit_t4x2
 
 only_eval: False
+
+# LoRA
+use_lora: true
+lora_r: 8 # Puede ajustarse (16, 32)
+lora_alpha: 16 # Puede ajustarse (32, 64)
+lora_dropout: 0.05 # Puede ajustarse (0.1)
+lora_target_modules: ["q_proj", "v_proj", "k_proj", "o_proj", "gate_proj", "up_proj", "down_proj"] # Ajustar para Qwen3
 
 coconut: True
 cot: False
