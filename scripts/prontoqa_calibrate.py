@@ -18,7 +18,7 @@ MODEL_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
 SPLIT_COUNTS = {"train": 9000, "validation": 200, "test": 800}
 EFFECTIVE_BATCH = 128
 EVAL_MAX_NEW_TOKENS = 128
-GPU_LIMIT_SECONDS = 90 * 60
+GPU_LIMIT_SECONDS = 35 * 60
 DEFAULT_MINUTES = 25
 GRACE_SECONDS = 120
 L4_FULL_RATE = 1.058112
@@ -42,9 +42,16 @@ def safe_id(value):
     return value
 
 
+def claim_execution_once(ledger, run_id):
+    """Reject provider re-execution before allocating another training subprocess."""
+    safe_id(run_id)
+    if not ledger.put("execution:" + run_id, {"run_id": run_id}, skip_if_exists=True):
+        raise RuntimeError("Execution already began; keep the existing evidence, do not replay")
+
+
 def bounded_config(minutes, micro_batch, measured_steps):
     if not 5 <= minutes <= (GPU_LIMIT_SECONDS - GRACE_SECONDS) // 60:
-        raise ValueError("work timeout must be between 5 and 88 minutes")
+        raise ValueError("work timeout must be between 5 and 33 minutes")
     if micro_batch not in {8, 16, 32}:
         raise ValueError("microbatch must be 8, 16 or 32")
     if not 2 <= measured_steps <= 12:

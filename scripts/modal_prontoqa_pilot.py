@@ -13,7 +13,7 @@ import modal
 from prontoqa_calibrate import (
     DEFAULT_MINUTES, GPU_LIMIT_SECONDS, GRACE_SECONDS, L4_FULL_RATE, MOUNT,
     PROJECT_LEASE, PROJECT_VOLUME, UPSTREAM, UPSTREAM_ROOT, atomic_write,
-    bounded_config, safe_id, verify_data,
+    bounded_config, claim_execution_once, safe_id, verify_data,
 )
 
 APP_NAME = "coconut-prontoqa-l4-calibration"
@@ -48,6 +48,9 @@ def run_calibration(run_id: str, data_id: str, manifest_sha: str,
     safe_id(run_id)
     safe_id(data_id)
     cfg = bounded_config(minutes, micro_batch, measured_steps)
+    # Preemption can re-enter the function even with retries=0.
+    # Persist this claim outside the container before opening model or starting the worker.
+    claim_execution_once(modal.Dict.from_name(PROJECT_LEASE, create_if_missing=False), run_id)
     started = time.monotonic()
     out = Path(MOUNT) / "runs" / run_id
     out.mkdir(parents=True, exist_ok=False)

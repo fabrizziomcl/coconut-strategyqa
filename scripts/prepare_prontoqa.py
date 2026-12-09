@@ -77,13 +77,15 @@ def choose(rows: list[dict], limit: int, seed: int) -> list[dict]:
     return sorted(chosen, key=rank)
 
 
-def prepare(sources: dict[str, Path], sizes: dict[str, int], seed: int, output_dir: Path) -> None:
+def prepare(sources: dict[str, Path], sizes: dict[str, int], seed: int, output_dir: Path, *, preserve_source_order: bool = False) -> None:
     shared: dict[str, str] = {}
     outputs: dict[str, bytes] = {}
     provenance = {}
     for split in ("train", "validation", "test"):
         rows, source_hash = read_source(sources[split], shared, split)
-        selected = choose(rows, sizes[split], seed)
+        if preserve_source_order and sizes[split] != len(rows):
+            raise ValueError(f"{split}: preserving source order requires the full split ({len(rows)} rows)")
+        selected = rows if preserve_source_order else choose(rows, sizes[split], seed)
         payload = json_bytes(selected)
         outputs[f"{split}.json"] = payload
         provenance[split] = {
@@ -97,7 +99,11 @@ def prepare(sources: dict[str, Path], sizes: dict[str, int], seed: int, output_d
         "schema_version": 1, "seed": seed, "splits": provenance,
         "source_contract": "Caller-provided JSON from Meta's preprocessing, hashed but not independently certified as official.",
         "upstream_coconut_commit": META_COMMIT, "upstream_generator_commit": GENERATOR_COMMIT,
-        "selection": "Source-label proportional largest remainder; rank by SHA256(seed:stable_id).",
+        "selection": (
+            "All rows in original Meta-preprocessing order; no subsampling or row reordering."
+            if preserve_source_order else
+            "Source-label proportional largest remainder; rank by SHA256(seed:stable_id)."
+        ),
         "stable_id": "prontoqa- plus SHA256 of NFKC casefolded, whitespace-collapsed question",
         "leakage_check": "Normalized exact-question duplicates rejected within and across all full source splits; no structural or semantic deduplication claimed.",
     })
@@ -112,11 +118,13 @@ def main() -> None:
     for split, default in defaults.items():
         p.add_argument(f"--{split}", type=Path, required=True)
         p.add_argument(f"--{split}-size", type=int, default=default)
+    p.add_argument("--preserve-source-order", action="store_true",
+                   help="retain every row in its original order; requested sizes must match all source splits")
     p.add_argument("--seed", type=int, default=2026)
     p.add_argument("--output-dir", type=Path, required=True, help="new directory; existing data is never overwritten")
     a = p.parse_args()
     try:
-        prepare({k: getattr(a, k) for k in defaults}, {k: getattr(a, k + "_size") for k in defaults}, a.seed, a.output_dir)
+        prepare({k: getattr(a, k) for k in defaults}, {k: getattr(a, k + "_size") for k in defaults}, a.seed, a.output_dir, preserve_source_order=a.preserve_source_order)
     except (ValueError, OSError) as exc:
         p.error(str(exc))
 

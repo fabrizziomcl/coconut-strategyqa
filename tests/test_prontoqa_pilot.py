@@ -41,7 +41,7 @@ class PilotTest(unittest.TestCase):
             cfg = bounded_config(25, batch, 3)
             self.assertEqual(cfg["micro_batch"] * cfg["accumulation"], EFFECTIVE_BATCH)
             self.assertEqual(cfg["stages"], [0, 6])
-        for args in ((90, 16, 3), (0, 16, 3), (25, 17, 3), (25, 16, 1), (25, 16, 13)):
+        for args in ((34, 16, 3), (90, 16, 3), (0, 16, 3), (25, 17, 3), (25, 16, 1), (25, 16, 13)):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 bounded_config(*args)
         with self.assertRaises(ValueError):
@@ -77,3 +77,23 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(stage6["labels"], [-100] * 9 + [8, 0])
         self.assertNotIn("labels", val6)
         self.assertEqual(val6["input_ids"], stage6["input_ids"][:-2])
+
+
+class PreemptionGuardTest(unittest.TestCase):
+    def test_execution_claim_cannot_replay_after_container_restart(self):
+        from prontoqa_calibrate import claim_execution_once
+
+        class Ledger:
+            def __init__(self):
+                self.data = {}
+
+            def put(self, key, value, *, skip_if_exists):
+                if skip_if_exists and key in self.data:
+                    return False
+                self.data[key] = value
+                return True
+
+        ledger = Ledger()
+        claim_execution_once(ledger, "coco-pilot-20261209")
+        with self.assertRaisesRegex(RuntimeError, "already began"):
+            claim_execution_once(ledger, "coco-pilot-20261209")

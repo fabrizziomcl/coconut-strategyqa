@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from prepare_prontoqa import choose, json_bytes, read_source  # noqa: E402
+from prepare_prontoqa import choose, json_bytes, prepare, read_source  # noqa: E402
 from score_predictions import score  # noqa: E402
 
 
@@ -85,6 +85,27 @@ class DataAndEval(unittest.TestCase):
         self.assertEqual(got["normalized_accuracy"], 2 / 3)
         self.assertEqual(got["invalid_predictions"], 1)
         self.assertEqual(got["by_step_count"]["1"]["normalized_accuracy"], 0.5)
+
+    def test_full_order_mode_preserves_rows_and_refuses_subsampling(self):
+        with TemporaryDirectory() as directory:
+            d = Path(directory)
+            splits = ("train", "validation", "test")
+            sources = {split: d / f"{split}.raw.json" for split in splits}
+            originals = {split: source(split)[::-1] for split in splits}
+            for split, path in sources.items():
+                path.write_bytes(json_bytes(originals[split]))
+            sizes = dict.fromkeys(splits, 10)
+            out = d / "full"
+            prepare(sources, sizes, 2026, out, preserve_source_order=True)
+            for split in splits:
+                read = json.loads((out / f"{split}.json").read_bytes())
+                self.assertEqual([{k: v for k, v in row.items() if k != "id"} for row in read],
+                                 originals[split])
+            self.assertIn("no subsampling", json.loads((out / "manifest.json").read_bytes())["selection"])
+            bad = d / "bad"
+            with self.assertRaisesRegex(ValueError, "requires the full split"):
+                prepare(sources, {**sizes, "test": 9}, 2026, bad, preserve_source_order=True)
+            self.assertFalse(bad.exists())
 
     def test_exact_cli_round_trip_and_manifest(self):
         with TemporaryDirectory() as directory:
