@@ -5,6 +5,7 @@ An engineering check is not evidence that the paper has replicated. See the [ori
 | ID | Classification | Evidence | Result |
 |---|---|---|---|
 | COC-ENG-CPU-01 | Synthetic CPU reference | [Commands, environment and measurements](CPU_SMOKE.md) | 10 unit/CLI tests passed; end-to-end explicit/latent training, gradients, and exact fresh-process reload passed. |
+| COC-ORIG-DATA-01 | Official generator CPU attempt | Python 3.12, NumPy 2.3.5, SciPy 1.17.0; pinned generator and Meta README command; PYTHONHASHSEED=0 | Timed out at 100 s; emitted ontology warnings and left a 0-byte JSON. [Upstream issue #21](https://github.com/facebookresearch/coconut/issues/21) reports the same warning pattern. No data or GPU run accepted. |
 | COC-ORIG-A100-PILOT | Original recipe calibration | Pending authorization and exact launch checks | Not run. |
 | COC-ORIG-PRONTO-S0 | Original full ProntoQA, seed 0 | Pending measured pilot | Not run; no reproduction score yet. |
 | COC-EXT-L4 | Reduced-model extensions | Pending original anchor and measured re-estimate | Not run. |
