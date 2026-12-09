@@ -1,6 +1,7 @@
 # Coconut on small models: reproduction and continuation plan
 
 Status: protocol and budget proposal; no paid jobs launched. Reviewed 2026-12-09.
+Personal replication and extension; independent of ML Intern.
 
 ## Research question and scope
 
@@ -37,6 +38,20 @@ Select checkpoints using only validation accuracy. Evaluate greedy answers with 
 Use a dedicated Modal Volume (proposed `coconut-small-artifacts`), not the container filesystem or PFM storage. Per run commit at every curriculum transition and at least every 30 minutes; keep latest resumable state, one stage-boundary checkpoint per completed stage while needed, and best-by-validation; verify from a fresh container and rotate temporary copies only after verification. Save optimizer, scheduler, precision scaler if used, RNG, seed, sampler epoch/position (or explicitly resume at the saved epoch boundary), model state, tokenizer, config/revisions, split IDs and metrics. Use an atomic manifest and checksums; record interruption and continuation in the ledger. Keep secrets out of GitHub, logs and model cards.
 
 Proposed **private Hugging Face model repo**: `fabrizziomcl/coconut-small-checkpoints` (not yet created). Export milestone inference artifacts only: CoT initialization and best/final validated weights in safetensors, tokenizer with markers, adapter + pinned base if relevant, wrapper/config, readme/model card, and a pinned inference example. Reload by HF commit in a fresh container before calling an export usable. Keep optimizer/RNG and raw logs in Modal; don't duplicate full resumable checkpoints in HF. Target <10 GB HF and ~20–40 GiB peak Modal, inspect account quotas first, no new subscription or public sharing. See [Hub storage limits](https://huggingface.co/docs/hub/en/storage-limits) and [Modal Volumes](https://modal.com/docs/guide/volumes).
+
+## Documentation and artifact release
+
+This is an independent personal research project, not an ML Intern or hackathon entry. The GitHub repository is the canonical scientific record, in English Markdown. Hugging Face is for versioned artifacts and their corresponding cards, not a substitute for the methods or run ledger. Keep code, prose, and cards in sync at exact Git and Hub revisions.
+
+| Location | Required contents |
+|---|---|
+| GitHub README | Abstract, research question, project status, attribution to Coconut, quickstart commands for a smoke check and real benchmark, expected outputs, index to protocol, evidence, and cards. |
+| GitHub methods/report | Paper-style introduction and related work, published baselines and citation, original protocol vs. deviations, architecture and latent recurrence, data/proof conversion, splits, curriculum, controls, evaluation, seed-level results and uncertainty, limitations, conclusion and reproducibility appendix. Write reported, measured, and proposed results separately. |
+| GitHub experiment ledger | One entry per attempt, including failures, with exact code/model/data revisions, launch config, seed, environment, hardware, wall time and cost, checkpoint lineage, logs, metric definitions, result files and stage outcomes. Preserve config and manifest with every run. |
+| Hugging Face model card | Base model and exact revision, license, tags and language metadata as applicable, training and intended use, limitations, evaluation protocol/results, checkpoint type and provenance, tokenizer and latent markers, required Coconut wrapper and tested inference example. Link the GitHub methods and precise variant/seed/revision. |
+| Hugging Face dataset card (only if terms permit a release) | Source and version, license and attribution, schema with examples, proof-linearization rules, split/grouping/deduplication, counts by label and depth, intended uses, limitations, and versioned preprocessing. If redistribution is not permitted, provide only the fetch/prepare procedure and a split/hash manifest. |
+
+Before handoff, run the documented startup and inference examples against pinned revisions in a clean environment; verify that reported tables match the run manifests and that links resolve for their intended audience. Keep HF artifacts private at first. Do not expose raw logs, secrets, or private data. Public release of weights/data is a separate decision.
 
 ## Modal cost, gross estimate before credits
 One L4, 4 physical cores, 16 GiB, sequential. [Modal public list rates, checked 2026-12-09](https://modal.com/pricing): GPU $0.7416/h, CPU $0.18864/h, RAM $0.127872/h; **$1.058112/h** at those allocations. Calibration is required; these are planning ranges, not measured throughput.
