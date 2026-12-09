@@ -1,6 +1,8 @@
 # Coconut on small models: reproduction and continuation plan
 
 Status: protocol and budget proposal; no paid jobs launched. Reviewed 2026-12-09.
+
+**Execution order superseded by the [original-replication decision](ORIGINAL_REPLICATION_BUDGET.md):** run the full original GPT-2 / ProntoQA recipe first, after engineering and calibration; the reduced sequence and estimates below are subsequent extensions.
 Personal replication and extension; independent of ML Intern.
 
 ## Research question and scope
