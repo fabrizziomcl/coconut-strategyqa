@@ -1,0 +1,48 @@
+# Coconut artifacts on Hugging Face
+
+GitHub is the source of truth for code, configs, dependency locks, run manifests
+and aggregate findings. Hugging Face Hub is the distribution home for versioned
+model artifacts. Modal Volumes remain the live checkpoint store during training;
+do not upload from an active writer or put weights in GitHub or Git LFS.
+
+| Artifact | Destination | Status |
+| --- | --- | --- |
+| GPT-2 ProntoQA inference | Proposed Hub model repository: `fabrizziomcl/coconut-gpt2-prontoqa` | Pending verified export and upload |
+| GPT-2 ProntoQA resume snapshots | Proposed private Hub model repository: `fabrizziomcl/coconut-gpt2-prontoqa-checkpoints` | Pending a completed boundary and approved copy |
+| SmolLM and Qwen extensions | Separate Hub model repos or separately identified model variants | Not run; no artifacts |
+| ProntoQA / extensions | Official data and generation sources linked from GitHub | Do not redistribute examples before license and split-handling review |
+
+Repository IDs above are proposed destinations, not download links.
+For each uploaded artifact, replace its pending entry with the exact Hub
+commit URL, files, checksum manifest and linked GitHub code revision. Use
+immutable Hub revisions in commands and reports rather than `main`.
+
+## Artifact contracts
+
+**Inference release.** Package model weights as `safetensors`, plus the tokenizer,
+its added latent markers and IDs, model and generation configs, exact base
+revision, compatible Coconut loader revision, an English model card and file
+checksums. Record whether weights are full or adapters. The GPT-2 wrapper changes
+the forward and generation path; plain Transformers text generation is not a
+substitute for a tested Coconut loader. Verify the exported artifact against
+the source checkpoint on deterministic dev inputs before release. Do not claim
+equivalence until that check passes.
+
+**Private training resume.** Export only a closed, verified boundary: the
+retained latest and best checkpoints as applicable, protocol/selection references
+and the required journal and checksum metadata. Preserve optimizer and RNG
+state if needed for exact resume. Keep these artifacts private by default,
+verify uploaded bytes from a fresh authenticated reader, and run a resume
+acceptance test before relying on the copy. Native PyTorch resume containers may
+contain serialized state; never load an untrusted checkpoint. Exclude raw data,
+held-out predictions, per-example dev predictions and credentials from public
+artifacts. If a private restart genuinely requires embedded validation receipts,
+keep them private and verify that they contain only approved material.
+
+**Metadata.** Record the seed, epoch, split and protocol digests, source checkpoint
+digest, storage revision, software/loader compatibility, license, and verified
+usage in each [model card](MODEL_CARD.md). Report held-out scores only after the
+separate evaluation succeeds.
+
+References: [Hub model uploads](https://huggingface.co/docs/hub/en/models-uploading)
+and [model cards](https://huggingface.co/docs/hub/en/model-cards).

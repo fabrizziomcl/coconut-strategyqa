@@ -4,6 +4,17 @@ The code base is the official implementation of [Training Large Language Models 
 
 ![coconut](assets/coconut.png)
 
+## Personal replication: GPT-2 Coconut on ProntoQA
+
+Start with the [run status and protocol](docs/PRONTOQA_RUN_STATUS.md).
+This project tests a single-L4 adaptation of the upstream ProntoQA recipe before
+moving to smaller-model and dataset extensions. The complete 50-epoch run and
+held-out result are not yet available.
+
+Code, configs, and aggregate evidence live in GitHub. Weights and versioned
+checkpoints belong on [Hugging Face Hub](docs/huggingface/ARTIFACT_INDEX.md).
+The original upstream README follows for reference.
+
 ## Getting Started
 Clone repo:
 ```
