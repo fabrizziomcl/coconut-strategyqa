@@ -1,0 +1,5 @@
+# Optional, unvalidated dependencies for historical quantization/LoRA runners.
+-r requirements.txt
+peft>=0.14.0
+bitsandbytes>=0.44.0
+accelerate>=0.35.0

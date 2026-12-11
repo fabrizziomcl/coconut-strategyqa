@@ -17,3 +17,11 @@ __pycache__/
 /checkpoints/
 /outputs/
 /artifacts/
+
+# Local experiment output only; inherited tracked datasets remain tracked.
+.ipynb_checkpoints/
+wandb/
+*.log
+/.coverage
+/data/prontoqa_*.json
+/data/5hop_*.json

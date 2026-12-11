@@ -11,7 +11,10 @@ The audit uses local Git objects at `27273cb8cca4bb763c041a63b036d0c3b7cbbb48` f
 - Four ranks receive 2,250 train samples each, batch size 32 → 70 full groups plus a final four ×10, one update per group (3,550 total). The objective averages four rank-local token means. In single-device emulation, split a logical rank only with active-label weighted sublosses, then equal rank weights; this does not reproduce rank dropout streams, RNG, FSDP collective arithmetic, collator alignment across different microbatch compositions, hardware or timing. Classified as adaptation, not the primary faithful branch unless evidence justifies equivalence.
 - Development uses the current training stage, 200 held-out rows, exact answer parsing after last `#`, comma removal and trim, batch-one greedy up to 128 tokens. The README recommends the highest validation accuracy; earliest epoch on ties is our predeclared deterministic rule. The README ProntoQA paragraph links the ProsQA eval command by mistake; pinned actual ProntoQA eval YAML points to test and fixes scheduled stage 8 via `resume: 40`: six latent positions independently of the selected training epoch. An early-stage checkpoint therefore still receives the fixed stage-eight test prompt if selected. This preserves pinned primary protocol, not a post hoc max-stage choice. Report selected checkpoint hash, selected training epoch, test configuration and both exact denominators.
 
-## Readiness and next acceptance checks
+## Historical pre-launch readiness and acceptance checks
+
+This is the pre-launch audit. For completed gates and current limitations,
+read the [dated run report](PRONTOQA_RUN_STATUS.md).
 
 | Layer | Present | Required before a scientific launch |
 |---|---|---|

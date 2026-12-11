@@ -1,15 +1,21 @@
 # Experiment ledger
 
-An engineering check is not evidence that the paper has replicated. See the [original target and budget](ORIGINAL_REPLICATION_BUDGET.md) and [registered protocol](PROTOCOL_REGISTRATION.md).
+Status is a dated evidence record, not a live dashboard. Engineering checks
+are separate from scientific runs. See the [registered protocol](PROTOCOL_REGISTRATION.md)
+and the [detailed progress snapshot](PRONTOQA_RUN_STATUS.md).
 
-| ID | Classification | Evidence | Result |
-|---|---|---|---|
-| COC-ENG-CPU-01 | Synthetic CPU reference | [Commands, environment and measurements](CPU_SMOKE.md) | 10 unit/CLI tests passed; end-to-end explicit/latent training, gradients, and exact fresh-process reload passed. |
-| COC-ORIG-DATA-01 | Official generator CPU attempt | Python 3.12, NumPy 2.3.5, SciPy 1.17.0; pinned generator and Meta README command; PYTHONHASHSEED=0 | Timed out at 100 s; emitted ontology warnings and left a 0-byte JSON. [Upstream issue #21](https://github.com/facebookresearch/coconut/issues/21) reports the same warning pattern. No data or GPU run accepted. |
-| COC-ORIG-DATA-02 | Exact generator diagnostic (CPU) | Same pinned source/settings except 100 requested trials; two independent repetitions | 100/100 proofs passed the upstream checker; labels 49 true, 51 false. Identical SHA-256 `47ea010dc43eaa8dbce9f729481af4ab70eb2f03a8211d637979027cd101cde0`. Warnings are not proof of failure; generator writes only on completion. Not accepted as the full source. |
-| COC-ORIG-DATA-03 | Full original data generation (CPU) | Same pins and options, 10,000 trials | Executor interruption after about seven minutes, before the final write. No training data accepted; add durable CPU progress without changing generation semantics. |
-| COC-ORIG-L4-PILOT | One-L4 hardware-adapted calibration | Pending authorization and exact launch checks | Not run. |
-| COC-ORIG-PRONTO-S0 | Original full ProntoQA, seed 0 | Pending measured pilot | Not run; no reproduction score yet. |
-| COC-EXT-L4 | Reduced-model extensions | Pending original anchor and measured re-estimate | Not run. |
+| ID | Classification | Verified result |
+| --- | --- | --- |
+| COC-ENG-CPU-01 | Synthetic CPU smoke | [Explicit and latent training, gradient checks, and exact fresh-process CPU reload](CPU_SMOKE.md). Not a quality or speed result. |
+| COC-ORIG-DATA-01 | Generator failure | The first full attempt was interrupted/timed out before the generator wrote output. No partial file was accepted. |
+| COC-ORIG-DATA-02 | Short generator diagnostic | 100/100 proofs passed. Repeated 100-example outputs were byte-identical. |
+| COC-ORIG-DATA-03 | Full regenerated dataset | 10,000 proofs passed; 9,000 train / 200 validation / 800 sealed test. See [provenance and hashes](PRONTOQA_DATA_PROVENANCE.md). |
+| COC-ORIG-L4-CAL | Stage-zero timing calibration | One L4 processed 9,000 train rows and 200 dev rows. 71 updates, dev 89/200, about US$0.16 in credits. Not a scientific start checkpoint. |
+| COC-ORIG-PRONTO-S0-A | Scientific seed 0, first tranche | Epochs 1–5 committed on one L4, around 66 min and US$1.17 credits; no test read. |
+| COC-ORIG-PRONTO-S0-B | Scientific seed 0, continuation | Resumed from epoch 5; epoch 15 verified as of 15:44 Lima, 2026-12-11. Targets epoch 24 in this tranche; not yet a full-seed or held-out result. |
+| COC-EXT | Small models and ProofWriter | Planned; no scientific results or artifacts. |
 
-For every new attempt record date/time, GPU type/count, environment and code SHA, pinned data and model revisions, seed and schedule, validation/model-selection rule, outputs/checkpoint hashes, cost and runtime, and completion/failure or resumption status. Link sanitized logs and immutable manifests.
+For new attempts record hardware, runtime, billed compute and scope, code and
+runtime revisions, source/split/model hashes, seed, schedule, selection
+criterion, checkpoint/receipt hashes, and completion, failure or resume status.
+Report only aggregate/sanitized evidence here; preserve private receipts separately.
