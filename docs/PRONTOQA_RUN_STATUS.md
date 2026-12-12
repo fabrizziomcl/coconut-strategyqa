@@ -15,22 +15,42 @@ The upstream recipe is pinned to [Meta's reference revision](https://github.com/
 
 ## Verified progress
 
-Snapshot checked on **2026-12-11 at 15:44 Lima**. Epochs 1–5 completed; the second
-tranche resumed the same seed at epoch 6 and targets epoch 24. The latest
-verified durable checkpoint was epoch 15, recorded at 15:36 Lima. No test
-examples were read. The first tranche used US$1.17 in Modal credits;
-second-tranche cost is not a final number.
+Snapshot checked on **2026-12-11 at 20:24 Lima (UTC−05)**. Seed 0 has
+**24 of 50 epochs durably committed**. Both tranches ran on one NVIDIA L4.
+The second resumed from the end of epoch 5 and exited after committing epoch
+24. No training job was active at the check, and no test examples were read.
 
-| Epoch | Effective training latents | Dev exact match | Mean newly generated token IDs (dev) |
-| --- | ---: | ---: | ---: |
-| 10 | 1 | 199/200 | 75.2 |
-| 11 | 2 | 144/200 | 57.9 |
-| 15 | 2 | 196/200 | 58.2 |
+| Tranche | Epochs (1-based) | Wall time | Modal credits (USD) |
+| --- | --- | ---: | ---: |
+| First | 1–5 | 1 h 06 min | 1.17 |
+| Second | 6–24 | 7 h 28 min | 7.88 |
+| Scientific run to date | 1–24 | 8 h 34 min | 9.06 |
 
-These are intermediate **dev** measurements, not the paper's held-out
-accuracy or token count. The drop coincides with a curriculum change;
-it does not establish a causal explanation or the final quality. Do not
-quote these values as a reproduced Table 1 result.
+Costs are rounded from Modal's app-level billing records. The total is rounded
+after summing unrounded values and excludes engineering and calibration runs.
+
+| Epoch | Effective training latents | Dev exact match |
+| --- | ---: | ---: |
+| 10 | 1 | 199/200 |
+| 11 | 2 | 144/200 |
+| 15 | 2 | 196/200 |
+| 20 | 3 | 195/200 |
+| 21 | 4 | 174/200 |
+| 22 | 4 | 199/200 |
+| 23 | 4 | 200/200 |
+| 24 | 4 | 200/200 |
+
+Epoch 21 was the first epoch at four effective training latents. Dev accuracy
+fell at that transition and recovered over the next two epochs. This single
+trajectory does not establish why. Epoch 23 is the earliest best dev checkpoint
+so far; **epoch 24** is the checkpoint for resuming training. Neither is a
+final model selection. The dev measurements are not comparable to the paper's
+held-out Table 1 result.
+
+The next tranche covers epochs 25–39. It must resume the same seed from the
+verified epoch-24 boundary and keep the test split unmounted. Epochs 40–50
+follow as a separate tranche; checkpoint selection and held-out evaluation
+remain gated on all 50 complete epoch receipts.
 
 ## Run locally or adapt to a provider
 
