@@ -52,6 +52,23 @@ verified epoch-24 boundary and keep the test split unmounted. Epochs 40–50
 follow as a separate tranche; checkpoint selection and held-out evaluation
 remain gated on all 50 complete epoch receipts.
 
+## Third tranche: live-run snapshot
+
+As of **2026-12-12 at 01:31 Lima (UTC−05)**, epochs 25–27 are committed and
+the same seed continues on one L4. Each epoch recorded 71 optimizer updates.
+The held-out test remains unread.
+
+| Epoch | Effective training latents | Dev exact match | Mean newly generated token IDs (dev) |
+| --- | ---: | ---: | ---: |
+| 25 | 4 | 199/200 | 23.63 |
+| 26 | 5 | 98/200 | 7.97 |
+| 27 | 5 | 190/200 | 8.22 |
+
+The first epoch at five latent steps was accompanied by a temporary drop in
+development accuracy and fewer generated token IDs. The next epoch recovered
+most of the accuracy without returning to the longer outputs. This is one
+seed's development trajectory, not evidence for a held-out result.
+
 ## Run locally or adapt to a provider
 
 - [Data provenance](PRONTOQA_DATA_PROVENANCE.md) and
