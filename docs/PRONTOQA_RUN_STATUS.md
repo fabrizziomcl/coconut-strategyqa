@@ -54,7 +54,7 @@ remain gated on all 50 complete epoch receipts.
 
 ## Third tranche: live-run snapshot
 
-As of **2026-12-12 at 01:31 Lima (UTC−05)**, epochs 25–27 are committed and
+As of **2026-12-12 at 03:31 Lima (UTC−05)**, epochs 25–30 are committed and
 the same seed continues on one L4. Each epoch recorded 71 optimizer updates.
 The held-out test remains unread.
 
@@ -63,10 +63,15 @@ The held-out test remains unread.
 | 25 | 4 | 199/200 | 23.63 |
 | 26 | 5 | 98/200 | 7.97 |
 | 27 | 5 | 190/200 | 8.22 |
+| 28 | 5 | 199/200 | 8.21 |
+| 29 | 5 | 197/200 | 8.20 |
+| 30 | 5 | 199/200 | 8.21 |
 
 The first epoch at five latent steps was accompanied by a temporary drop in
 development accuracy and fewer generated token IDs. The next epoch recovered
-most of the accuracy without returning to the longer outputs. This is one
+most of the accuracy without returning to the longer outputs. The final three
+five-step epochs stayed at 197–199/200 with about 8.2 tokens on average.
+The six-step phase has not yet produced a verified result. This is one
 seed's development trajectory, not evidence for a held-out result.
 
 ## Run locally or adapt to a provider
