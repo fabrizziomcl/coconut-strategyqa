@@ -14,6 +14,7 @@ and the [detailed progress snapshot](PRONTOQA_RUN_STATUS.md).
 | COC-ORIG-PRONTO-S0-A | Scientific seed 0, first tranche | Epochs 1–5 committed on one L4, around 66 min and US$1.17 credits; no test read. |
 | COC-ORIG-PRONTO-S0-B | Scientific seed 0, continuation | Completed epochs 6–24 from the epoch-5 boundary on one L4. Wall time 7 h 28 min; US$7.88 credits; no test read. Epochs 23 and 24 reached 200/200 dev; neither is a held-out result. |
 | COC-ORIG-PRONTO-S0-C | Scientific seed 0, interrupted continuation | Epochs 25–30 committed on one L4; epoch 31 interrupted by SIGTERM and the call returned a single-writer claim error. No terminal receipt; cause of SIGTERM not established. About 3 h 54 min and US$4.11 in Modal credits; no test read. Resume from epoch 30 requires a separately validated recovery. |
+| COC-ORIG-PRONTO-S0-C-R1 | Scientific seed 0, recovery startup failure | Modal startup could not import a sibling controller module before training. App stopped, recovery volume empty, 30 prior epochs retained, no test read. Posted app charge at check: US$0.00058740. The self-contained entrypoint now imports in local isolation; provider retry was not attempted. |
 | COC-EXT | Small models and ProofWriter | Planned; no scientific results or artifacts. |
 
 For new attempts record hardware, runtime, billed compute and scope, code and
