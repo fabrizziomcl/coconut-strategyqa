@@ -12,7 +12,8 @@ and the [detailed progress snapshot](PRONTOQA_RUN_STATUS.md).
 | COC-ORIG-DATA-03 | Full regenerated dataset | 10,000 proofs passed; 9,000 train / 200 validation / 800 sealed test. See [provenance and hashes](PRONTOQA_DATA_PROVENANCE.md). |
 | COC-ORIG-L4-CAL | Stage-zero timing calibration | One L4 processed 9,000 train rows and 200 dev rows. 71 updates, dev 89/200, about US$0.16 in credits. Not a scientific start checkpoint. |
 | COC-ORIG-PRONTO-S0-A | Scientific seed 0, first tranche | Epochs 1–5 committed on one L4, around 66 min and US$1.17 credits; no test read. |
-| COC-ORIG-PRONTO-S0-B | Scientific seed 0, continuation | Resumed from epoch 5; epoch 15 verified as of 15:44 Lima, 2026-12-11. Targets epoch 24 in this tranche; not yet a full-seed or held-out result. |
+| COC-ORIG-PRONTO-S0-B | Scientific seed 0, continuation | Completed epochs 6–24 from the epoch-5 boundary on one L4. Wall time 7 h 28 min; US$7.88 credits; no test read. Epochs 23 and 24 reached 200/200 dev; neither is a held-out result. |
+| COC-ORIG-PRONTO-S0-C | Scientific seed 0, next continuation | Planned epochs 25–39; resume from epoch 24, not the provisional best dev checkpoint. No launch recorded. |
 | COC-EXT | Small models and ProofWriter | Planned; no scientific results or artifacts. |
 
 For new attempts record hardware, runtime, billed compute and scope, code and
