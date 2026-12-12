@@ -82,8 +82,18 @@ The first epoch at five latent steps was accompanied by a temporary drop in
 development accuracy and fewer generated token IDs. The next epoch recovered
 most of the accuracy without returning to the longer outputs. The final three
 five-step epochs stayed at 197–199/200 with about 8.2 tokens on average.
-The six-step phase has not yet produced a verified result. This is one
-seed's development trajectory, not evidence for a held-out result.
+This is one seed's development trajectory, not evidence for a held-out result.
+
+## Recovery v2: resumed from epoch 30
+
+Checked on **2026-12-12 at 16:13 Lima (UTC−05)**. The Modal CPU import and mount check passed before a single L4 worker resumed from epoch 30. Epochs 31 and 32 have committed snapshot indexes and receipts whose content hashes matched. The recovery call had not returned, and no terminal receipt was present. The held-out test remains sealed.
+
+| Epoch | Effective training latents | Dev exact match |
+| --- | ---: | ---: |
+| 31 | 6 | 126/200 |
+| 32 | 6 | 134/200 |
+
+Dev exact match improved from epoch 31 to 32 but remained below epoch 30 (199/200). These are intermediate development results from one seed. Modal recorded US$1.98 in provisional app charges at this check. The approved recovery ends at epoch 39 or at the execution limit, whichever comes first.
 
 ## Run locally or adapt to a provider
 
