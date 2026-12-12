@@ -47,16 +47,27 @@ so far; **epoch 24** is the checkpoint for resuming training. Neither is a
 final model selection. The dev measurements are not comparable to the paper's
 held-out Table 1 result.
 
-The next tranche covers epochs 25–39. It must resume the same seed from the
-verified epoch-24 boundary and keep the test split unmounted. Epochs 40–50
-follow as a separate tranche; checkpoint selection and held-out evaluation
-remain gated on all 50 complete epoch receipts.
+The third tranche targeted epochs 25–39 and resumed the same seed from the
+verified epoch-24 boundary with the test split unmounted. Checkpoint selection
+and held-out evaluation remain gated on all 50 complete epoch receipts.
 
-## Third tranche: live-run snapshot
+## Third tranche: interrupted after epoch 30
 
-As of **2026-12-12 at 03:31 Lima (UTC−05)**, epochs 25–30 are committed and
-the same seed continues on one L4. Each epoch recorded 71 optimizer updates.
-The held-out test remains unread.
+Verified on **2026-12-12 at 11:51 Lima (UTC−05)**: epochs 25–30 are committed
+on one L4. Epoch 30 committed at 02:48:21 Lima. During epoch 31 the runner
+received `SIGTERM` (exit 143) at 03:22:36 Lima. The call returned a
+single-writer claim error at 03:23:23 Lima; the original cause of the signal
+is not established. No epoch-31 progress receipt or third-tranche terminal
+receipt exists. The held-out test remains unread.
+
+Modal app billing records US$4.11 for this attempt (about 3 h 54 min wall
+clock from dispatch to the call error), and US$13.17 for scientific tranches
+1–3 combined, excluding engineering and calibration. The epoch-30 index and
+receipt matched their content hashes. Epoch 30 is the latest candidate for
+resume; epoch 23 remains the provisional earliest best dev checkpoint.
+Before dispatching again, verify the checkpoint and the old attempt's claim
+and test that a single recovery worker resumes at epoch 31 without replaying
+a committed epoch. A terminal boundary cannot be inferred from a partial run.
 
 | Epoch | Effective training latents | Dev exact match | Mean newly generated token IDs (dev) |
 | --- | ---: | ---: | ---: |
