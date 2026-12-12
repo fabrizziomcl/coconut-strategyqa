@@ -86,14 +86,18 @@ This is one seed's development trajectory, not evidence for a held-out result.
 
 ## Recovery v2: resumed from epoch 30
 
-Checked on **2026-12-12 at 16:13 Lima (UTC−05)**. The Modal CPU import and mount check passed before a single L4 worker resumed from epoch 30. Epochs 31 and 32 have committed snapshot indexes and receipts whose content hashes matched. The recovery call had not returned, and no terminal receipt was present. The held-out test remains sealed.
+Checked on **2026-12-12 at 18:13 Lima (UTC−05)**. The Modal CPU import and mount check passed before a single L4 worker resumed from epoch 30. Epochs 31–36 have committed snapshot indexes and receipts whose content hashes matched. Each receipt links to its predecessor, records 71 updates and scores 200 unique development examples. The recovery call had not returned and no terminal receipt was present. The held-out test remains sealed.
 
 | Epoch | Effective training latents | Dev exact match |
 | --- | ---: | ---: |
 | 31 | 6 | 126/200 |
 | 32 | 6 | 134/200 |
+| 33 | 6 | 195/200 |
+| 34 | 6 | 199/200 |
+| 35 | 6 | 200/200 |
+| 36 | 6 | 199/200 |
 
-Dev exact match improved from epoch 31 to 32 but remained below epoch 30 (199/200). These are intermediate development results from one seed. Modal recorded US$1.98 in provisional app charges at this check. The approved recovery ends at epoch 39 or at the execution limit, whichever comes first.
+Dev exact match returned to the epoch-30 level by epoch 34, after the first two epochs at six latent steps. Epoch 35 matched but did not replace epoch 23 under the earliest-epoch tie rule. These are intermediate development results from one seed. Modal recorded US$4.10 in provisional app charges. The approved recovery ends at epoch 39 or at the execution limit, whichever comes first.
 
 ## Run locally or adapt to a provider
 
