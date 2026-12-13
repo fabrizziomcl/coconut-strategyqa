@@ -106,6 +106,8 @@ Dev exact match returned to the epoch-30 level by epoch 34, after the first two 
 
 Checked on **2026-12-13 at 14:28 Lima (UTC−05)**. The CPU check passed before one L4 worker resumed from the epoch-39 checkpoint. The content-addressed receipts for epochs 40 and 41 link to the preceding receipts and record 71 optimizer updates each. Both epochs scored 200/200 exact match on development data with six effective latent steps. The job was still active, with US$1.99 posted in provisional Modal charges. The held-out set remains sealed.
 
+The 17:45 Lima check verified the epoch-47 snapshot and the linked receipts for epochs 45–47. All three scored 200/200 on development data with six latent steps. The final boundary had not been written. Provisional app usage was US$5.62; the held-out split remained sealed.
+
 ## Run locally or adapt to a provider
 
 - [Data provenance](PRONTOQA_DATA_PROVENANCE.md) and
