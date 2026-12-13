@@ -102,6 +102,10 @@ Checked on **2026-12-12 at 20:13 Lima (UTC−05)**. The Modal CPU import and mou
 
 Dev exact match returned to the epoch-30 level by epoch 34, after the first two epochs at six latent steps. Epoch 35 matched but did not replace epoch 23 under the earliest-epoch tie rule. These are intermediate development results from one seed. Epoch 39 committed at 19:56 Lima. The recovery cost US$6.05 in Modal credits and took about 5 h 44 min from dispatch to the last epoch commit. Ep. 39 is the checkpoint for the next segment; the remaining epochs 40–50 did not start.
 
+## Final training tranche: epochs 40–50
+
+Checked on **2026-12-13 at 14:28 Lima (UTC−05)**. The CPU check passed before one L4 worker resumed from the epoch-39 checkpoint. The content-addressed receipts for epochs 40 and 41 link to the preceding receipts and record 71 optimizer updates each. Both epochs scored 200/200 exact match on development data with six effective latent steps. The job was still active, with US$1.99 posted in provisional Modal charges. The held-out set remains sealed.
+
 ## Run locally or adapt to a provider
 
 - [Data provenance](PRONTOQA_DATA_PROVENANCE.md) and
