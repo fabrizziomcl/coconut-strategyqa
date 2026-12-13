@@ -86,7 +86,7 @@ This is one seed's development trajectory, not evidence for a held-out result.
 
 ## Recovery v2: resumed from epoch 30
 
-Checked on **2026-12-12 at 18:13 Lima (UTC−05)**. The Modal CPU import and mount check passed before a single L4 worker resumed from epoch 30. Epochs 31–36 have committed snapshot indexes and receipts whose content hashes matched. Each receipt links to its predecessor, records 71 updates and scores 200 unique development examples. The recovery call had not returned and no terminal receipt was present. The held-out test remains sealed.
+Checked on **2026-12-12 at 20:13 Lima (UTC−05)**. The Modal CPU import and mount check passed before a single L4 worker resumed from epoch 30. Epochs 31–39 have committed snapshot indexes and receipts whose content hashes matched. Each receipt links to its predecessor, records 71 updates and scores 200 unique development examples. The recovery call returned successfully and the terminal receipt confirmed 39 committed epochs, resuming from epoch 30. The held-out test remains sealed.
 
 | Epoch | Effective training latents | Dev exact match |
 | --- | ---: | ---: |
@@ -96,8 +96,11 @@ Checked on **2026-12-12 at 18:13 Lima (UTC−05)**. The Modal CPU import and mou
 | 34 | 6 | 199/200 |
 | 35 | 6 | 200/200 |
 | 36 | 6 | 199/200 |
+| 37 | 6 | 200/200 |
+| 38 | 6 | 200/200 |
+| 39 | 6 | 200/200 |
 
-Dev exact match returned to the epoch-30 level by epoch 34, after the first two epochs at six latent steps. Epoch 35 matched but did not replace epoch 23 under the earliest-epoch tie rule. These are intermediate development results from one seed. Modal recorded US$4.10 in provisional app charges. The approved recovery ends at epoch 39 or at the execution limit, whichever comes first.
+Dev exact match returned to the epoch-30 level by epoch 34, after the first two epochs at six latent steps. Epoch 35 matched but did not replace epoch 23 under the earliest-epoch tie rule. These are intermediate development results from one seed. Epoch 39 committed at 19:56 Lima. The recovery cost US$6.05 in Modal credits and took about 5 h 44 min from dispatch to the last epoch commit. Ep. 39 is the checkpoint for the next segment; the remaining epochs 40–50 did not start.
 
 ## Run locally or adapt to a provider
 
