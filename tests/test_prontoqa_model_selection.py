@@ -55,6 +55,7 @@ class ScientificSelection(unittest.TestCase):
             with patch.object(select,"verify_preflight_data",return_value=verified):
                 result=select.pick(root,p,pin)
             self.assertEqual(result["selected"]["epoch"],10)
+            self.assertEqual(result["selected"]["checkpoint"],"checkpoints/epoch-010.pt")
             self.assertEqual(result["selected"]["validation_exact"],200)
             self.assertEqual(result["epoch_count"],50)
             self.assertEqual(result["test_examples_opened"],0)
