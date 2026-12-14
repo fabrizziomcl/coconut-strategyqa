@@ -131,3 +131,34 @@ Private Modal volume `coconut-small-artifacts:/smollm2-gpu-calibration-v1/smol-c
 - answer_only: `87603fed902b4f596d1a466940004325fb87d356b7ed8aec81998420fc11b253`
 
 This is one development seed on 40 examples, not an independent replication of the previous two-arm screen (same seed and data). Repeat fixed protocol with seeds 2027 and 2028 before interpreting robustness; report per-seed paired differences on these same examples rather than treating them as new independent rows. Keep the test closed.
+
+### 2026-12-14 — Three-seed SmolLM2 closeout
+
+Same pinned source `6bf14b448f7314d9cea6ea6763e8e8dca103ff1a`, one NVIDIA L4 per run, shared warmup plus 125 updates per arm, cap 128, same 1,000 training examples and same 40 indexed dev examples. The actual training order differed across all three seeds. No held-out access. Inference times are measured development decode wall times, not an optimized serving benchmark.
+
+| Seed | Arm | Correct / 40 | Parseable / 40 | At cap | Returned text IDs | Fit s | Dev s |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 2026 | cot | 20 | 37 | 3 | 3531 | 134.38 | 141.02 |
+| 2026 | coconut | 26 | 40 | 0 | 2319 | 395.75 | 280.19 |
+| 2026 | answer_only | 20 | 40 | 0 | 120 | 138.78 | 5.01 |
+| 2027 | cot | 26 | 39 | 1 | 3450 | 142.05 | 145.14 |
+| 2027 | coconut | 22 | 40 | 0 | 2224 | 411.36 | 282.04 |
+| 2027 | answer_only | 20 | 40 | 0 | 120 | 141.82 | 5.18 |
+| 2028 | cot | 25 | 39 | 1 | 3570 | 144.84 | 155.61 |
+| 2028 | coconut | 18 | 40 | 0 | 2357 | 427.68 | 305.29 |
+| 2028 | answer_only | 20 | 40 | 0 | 120 | 147.84 | 5.22 |
+
+Paired exact disagreements (first only / second only):
+
+| Seed | CoT / Coconut | CoT / answer-only | Coconut / answer-only |
+|---:|---:|---:|---:|
+| 2026 | 4/10 | 13/13 | 14/8 |
+| 2027 | 13/9 | 12/6 | 10/8 |
+| 2028 | 10/3 | 13/8 | 11/13 |
+
+Mean exact accuracy across seeds: CoT 59.2%, Coconut 55.0%, answer-only 50.0%. Coconut vs CoT seed differences: +15, −10 and −17.5 percentage points. Coconut returned 34–36% fewer visible text IDs and took 1.94–1.99× longer than CoT under full recomputation. The response-only arm used 3 text IDs/example and took 5.0–5.2 s for all 40 examples; it scored 20/40 each time with identical row-level correctness. This is not a robust accuracy gain over CoT and not evidence of generalization or latent-compute savings. Do not pool the three repeats as 120 independent examples. Carry all three arms into the Qwen compatibility/extension plan; only measure a faster cached implementation after exact output-ID parity. No model selection on held-out data.
+
+New runs (all four weight files listed per seed, not downloaded or byte-verified; persisted receipts matched the returned results, logs hashed). Actual provider charge not verified.
+
+- Seed 2027: [Modal app](https://modal.com/apps/fabrizziomcl/main/ap-9sYguhEGAhvYWrTK7arcjD), call `fc-01M9V5HYN6TSY716XSR679RSDQ`; volume `coconut-small-artifacts:/smollm2-gpu-calibration-v1/smol-cal-three-arm-2027-20261214-a1`. Warmup 143.31 s. Fit-order SHA-256 `9a1e68763c3f15ebb592f87bb501ae4ab8af6f880788c01a409dc70329546788`; receipt `0986196a843700ba146151b2de7e1ecd2215e244ad0e6e50ae777bc09492d22a`; log `fd2339c374ee504a1000f3a2b0bdd602fd8ced4ea6f8fb838293e78ec0e87493`. Weight hashes from receipt: warmup `eff5a3e7e0d875921cfac24ba7648cb931730896f67e7ebeefa366b05ebf5a85`, cot `e774cb1b981305d97a4594c65c8861fb45588090a4abc1998d3e65f8dd81119a`, coconut `ff068ca5c1f44d6a675ed9a21f35b990825355dfd0074a14002cfdf909a58ccd`, answer_only `2cc4d00d98d61927affc6093d57a510c9fd371e7efad2c39897040967f6fc47d`.
+- Seed 2028: [Modal app](https://modal.com/apps/fabrizziomcl/main/ap-7wJftt4Wae1drNQM2Tnc6v), call `fc-01M9V5JENPXV9RYZ0ZEZS70D98`; volume `coconut-small-artifacts:/smollm2-gpu-calibration-v1/smol-cal-three-arm-2028-20261214-a1`. Warmup 146.37 s. Fit-order SHA-256 `402963f0f32c0f2cff4ebdcf3bcfca263e5f7f42a86c3025f70d94e4796dec2b`; receipt `a2106f9ab97208b53c9a00d16739d459967da3fe987096afdb358192f6c9fab0`; log `640983349817a10700ed92d85369bbd77ffc8a0aedf9752ef1be2f2dfe2bcb74`. Weight hashes from receipt: warmup `34271520a1515607e2d09e714ebee0c68f2f97908e849d3c1ff9ad349751127b`, cot `a63dd2e008c967f061b84fdf70a838bba780515a8ce053de2f9edf94ba982ee0`, coconut `eec4274e7d8091bf2d8ee805655d597a2e6f786004684258f4a643c596a06286`, answer_only `4f2c3a38db47e9eea1de4d798b3e3072e353addd51bba7415f1a1031ce0c4061`.
