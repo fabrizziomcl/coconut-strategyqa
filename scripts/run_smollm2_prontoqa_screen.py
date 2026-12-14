@@ -5,6 +5,8 @@ import copy
 import gc
 import hashlib
 import json
+import os
+import tempfile
 import time
 from pathlib import Path
 
@@ -111,15 +113,41 @@ def score(model, tok, rows, k, markers, device, cap=CAP):
     return out
 
 
-def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP):
+def save_stage(directory, name, model, stage):
+    target = directory / (name + '.pt')
+    if target.exists():
+        raise FileExistsError(target)
+    with tempfile.NamedTemporaryFile(dir=directory, prefix='.tmp-', delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        torch.save({'schema': 'smollm2-screen-stage-v1', 'stage': name, 'revision': REV,
+                    'statistics': stage, 'model': model.state_dict()}, path)
+        # Directory is uniquely allocated once per run; never replace existing outputs.
+        if target.exists():
+            raise FileExistsError(target)
+        os.rename(path, target)
+    finally:
+        if path.exists():
+            path.unlink()
+    with target.open('rb') as f:
+        return {'filename': target.name, 'sha256': hashlib.file_digest(f, 'sha256').hexdigest()}
+
+
+def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None):
     model = model.to(device)
     warm = train_block(model, tok, train, 0, markers, device, accum)
     state = copy.deepcopy(model.cpu().state_dict())
     metrics = {"warmup_explicit_cot_shared": warm}
+    if artifacts:
+        warm["checkpoint"] = save_stage(artifacts, "warmup", model, warm)
     for arm, k in (("cot", 0), ("coconut", 2)):
         model.load_state_dict(state, strict=True)
         model = model.to(device)
         fit = train_block(model, tok, train, k, markers, device, accum)
+        if artifacts:
+            model.cpu()
+            fit["checkpoint"] = save_stage(artifacts, arm, model, fit)
+            model.to(device)
         eval_ = score(model, tok, validation, k, markers, device, cap)
         metrics[arm] = {"train": fit, "dev": eval_}
         for name in ("examples", "updates"):
@@ -169,11 +197,13 @@ def main():
     p.add_argument("--receipt", type=Path)
     access = p.add_mutually_exclusive_group()
     access.add_argument("--authorize-gpu", action="store_true")
+    access.add_argument("--gpu-calibration", action="store_true", help="One-GPU engineering calibration; 16 train and 4 dev rows")
+    p.add_argument("--artifacts", type=Path, help="Fresh run directory for private stage model weights; no optimizer resume")
     access.add_argument("--cpu-canary", action="store_true", help="Engineering only: 2 train and 2 dev rows; does not estimate accuracy")
     a = p.parse_args()
     if a.self_test:
         print(json.dumps(self_test())); return
-    if not (a.data and a.snapshot and a.receipt and (a.cpu_canary or (a.authorize_gpu and torch.cuda.device_count() == 1))):
+    if not (a.data and a.snapshot and a.receipt and (a.cpu_canary or ((a.authorize_gpu or a.gpu_calibration) and torch.cuda.device_count() == 1))):
         p.error("provide private train/dev, pinned snapshot, receipt, and select CPU canary or approved one-GPU pilot")
     if a.receipt.exists():
         p.error("choose a fresh receipt")
@@ -185,7 +215,9 @@ def main():
     if a.cpu_canary:
         torch.set_num_threads(3)
         train = balanced(train, 1)
-    dev = balanced(dev, 1 if a.cpu_canary else 20)
+    elif a.gpu_calibration:
+        train = balanced(train, 8)
+    dev = balanced(dev, 1 if a.cpu_canary else (2 if a.gpu_calibration else 20))
     data["actual_train_rows"] = len(train)
     data["actual_dev_rows"] = len(dev)
     data["actual_train_order_sha256"] = digest([r["id"] for r in train])
@@ -205,12 +237,14 @@ def main():
         for head in (base.get_input_embeddings(), base.get_output_embeddings()):
             head.weight[original:].copy_(head.weight[donor[0]].expand(3,-1))
     device = "cpu" if a.cpu_canary else "cuda"
-    accum, cap = (2, 4) if a.cpu_canary else (ACCUM, CAP)
+    accum, cap = (2, 4) if a.cpu_canary else ((ACCUM, 64) if a.gpu_calibration else (ACCUM, CAP))
+    if a.artifacts:
+        a.artifacts.mkdir(exist_ok=False)
     report = {"model": REPO, "revision": REV, "seed": SEED, "decode_cap": cap, "lr": LR, "accum": accum,
-              "classification": "engineering_cpu_no_accuracy_claim" if a.cpu_canary else "development_screen_only",
+              "classification": "engineering_cpu_no_accuracy_claim" if a.cpu_canary else ("engineering_gpu_calibration" if a.gpu_calibration else "development_screen_only"),
               "hardware": "CPU" if a.cpu_canary else torch.cuda.get_device_name(),
               "software": [torch.__version__, transformers.__version__],
-              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap)}
+              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap, artifacts=a.artifacts)}
     with a.receipt.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
     print(json.dumps(report))
