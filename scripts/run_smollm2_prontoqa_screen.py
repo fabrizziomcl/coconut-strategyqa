@@ -120,8 +120,11 @@ def save_stage(directory, name, model, stage):
     with tempfile.NamedTemporaryFile(dir=directory, prefix='.tmp-', delete=False) as tmp:
         path = Path(tmp.name)
     try:
-        torch.save({'schema': 'smollm2-screen-stage-v1', 'stage': name, 'revision': REV,
-                    'statistics': stage, 'model': model.state_dict()}, path)
+        with path.open("wb") as stream:
+            torch.save({'schema': 'smollm2-screen-stage-v1', 'stage': name, 'revision': REV,
+                        'statistics': stage, 'model': model.state_dict()}, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
         # Directory is uniquely allocated once per run; never replace existing outputs.
         if target.exists():
             raise FileExistsError(target)
@@ -183,7 +186,12 @@ def self_test():
         ids, n, pos = encode(tok, rows[0], k, markers)
         expected = tok.encode("".join(x+"\n" for x in rows[0]["steps"][k:])+"### True")+[2]
         assert ids[n:] == expected and len(pos) == k
-    result = paired(model, tok, rows[:2], rows[2:], markers, "cpu", accum=2, cap=2)
+    with tempfile.TemporaryDirectory() as folder:
+        d = Path(folder)
+        result = paired(model, tok, rows[:2], rows[2:], markers, "cpu", accum=2, cap=2, artifacts=d)
+        for name in ("warmup", "cot", "coconut"):
+            restored = torch.load(d/(name+".pt"), map_location="cpu", weights_only=True)
+            assert restored["stage"] == name and set(restored["model"]) == set(model.state_dict())
     assert result["cot"]["train"]["updates"] == result["coconut"]["train"]["updates"] == 1
     assert result["cot"]["dev"]["examples"] == result["coconut"]["dev"]["examples"] == 1
     return {"case": "synthetic paired screening", "metrics": result, "test_opened": False}
