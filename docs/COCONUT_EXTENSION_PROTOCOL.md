@@ -53,3 +53,19 @@ Use the official [ProofWriter paper](https://aclanthology.org/2021.findings-acl.
 - `smol-cal-20261214-a1`: [app record](https://modal.com/apps/fabrizziomcl/main/ap-XAJy1zD463g0pMO5Igmj5P). Provider rejected registration before GPU allocation: the serialized worker's Python 3.13 did not match the existing image's Python 3.12.
 - `smol-cal-20261214-a2`: [app record](https://modal.com/apps/fabrizziomcl/main/ap-CB19QYBdFjvEJc3l8LLctz). Python 3.12 passed the earlier compatibility check; the provider then rejected a one-second scale-down window. Neither attempt generated an execution receipt or touched the test split. No result or confirmed charge is inferred from registration alone.
 - Use the isolated Python 3.12.12 client with Modal 1.5.0. The launch command now rejects a version mismatch before contacting Modal and uses the server's two-second minimum scale-down window. Runtime and startup limits remain 600 and 120 seconds respectively; the revised maximum nominal compute envelope is 722 seconds (about US$0.18 at the quoted rates), under the requested US$0.30 cap. A new dispatch requires separate approval.
+
+### Successful SmolLM2 L4 calibration (2026-12-14)
+
+[Modal run](https://modal.com/apps/fabrizziomcl/main/ap-WUn0eeVgE5yGZM5Dsx0E8h), function call fc-01M9SQREBZYE6MSWBMGGM93AG0, run smol-cal-20261214-a3, launcher revision 2db3875124a8ff6afc33861dc9520abdcc0777de. Completed on one NVIDIA L4 (PyTorch 2.5.1+cu124, Transformers 4.57.1). Six total updates: two on each of the shared warmup, CoT, and two-latent Coconut stages. Each training stage used 16 rows; dev used four per arm; no test mount or access. This is an engineering calibration, not an accuracy result.
+
+| Stage | Training seconds | Peak CUDA allocated (GiB) | Greedy dev seconds (4 rows) | Cap hits / unparseable |
+|---|---:|---:|---:|---:|
+| Shared CoT warmup | 3.12 | 2.74 | n/a | n/a |
+| CoT | 2.39 | 2.73 | 10.61 | 4/4 in both counts |
+| Coconut (two latent positions) | 6.62 | 3.36 | 33.39 | 4/4 in both counts |
+
+Both arms returned 256 new token IDs across four examples (64 each), with zero parsed exact answers. Do not infer equivalence, poor reasoning accuracy, or a stable runtime ratio from this tiny censored calibration. The measured stage time totals 56.14 s, excluding provisioning, loading and artifact I/O. Linear scaling at the same cap implies about 20 minutes of measured work for one epoch per stage on 1,000 training and 40 dev rows; 20–35 minutes and roughly US$0.30–0.53 in nominal compute is a planning range, not a quote, a final bill, or a cap for a larger decode window. Actual provider charge not yet verified. The larger screen has not launched.
+
+Private Modal volume coconut-small-artifacts, path /smollm2-gpu-calibration-v1/smol-cal-20261214-a3: confirmed receipt.json, worker.log and three 513.2 MiB weights. Receipt records SHA-256 warmup.pt 25b42fc11ea053325f3f75a38ba5b61ebb3027039f14a19c8ed2167d96409d14; cot.pt 530b296722262e4a4c8041baea0434e5b242613a6e370a3f4a98231235ce28d1; coconut.pt 8f7b0a11da73b8abc8445035309281ed445842bf3333485617760d558259745d. These are engineering stage weights, not resumable optimizer checkpoints or publication artifacts.
+
+Next, check stopping and parsing on dev only, reporting unparseable and cap-hit rates separately; choose the decode cap before comparing quality and recalculate the budget. Keep a shared warmup and matched data/order/updates; add an answer-only control before any scientific claim. Use the existing private Hub for the GPT-2 baseline and reserve a separate private model artifact for scientifically useful small-backbone checkpoints, not this engineering-only run.
