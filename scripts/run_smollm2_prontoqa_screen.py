@@ -167,12 +167,14 @@ def main():
     p.add_argument("--data", type=Path)
     p.add_argument("--snapshot", type=Path)
     p.add_argument("--receipt", type=Path)
-    p.add_argument("--authorize-gpu", action="store_true")
+    access = p.add_mutually_exclusive_group()
+    access.add_argument("--authorize-gpu", action="store_true")
+    access.add_argument("--cpu-canary", action="store_true", help="Engineering only: 2 train and 2 dev rows; does not estimate accuracy")
     a = p.parse_args()
     if a.self_test:
         print(json.dumps(self_test())); return
-    if not (a.data and a.snapshot and a.receipt and a.authorize_gpu and torch.cuda.device_count() == 1):
-        p.error("real pilot requires private train/dev, pinned snapshot, receipt and explicit one-GPU approval")
+    if not (a.data and a.snapshot and a.receipt and (a.cpu_canary or (a.authorize_gpu and torch.cuda.device_count() == 1))):
+        p.error("provide private train/dev, pinned snapshot, receipt, and select CPU canary or approved one-GPU pilot")
     if a.receipt.exists():
         p.error("choose a fresh receipt")
     from freeze_smollm2_prontoqa_subset import freeze, balanced, digest
@@ -180,7 +182,13 @@ def main():
     with (a.snapshot / "model.safetensors").open("rb") as f:
         assert hashlib.file_digest(f, "sha256").hexdigest() == BASE_SHA
     train, dev, data = freeze(a.data)
-    dev = balanced(dev, 20)
+    if a.cpu_canary:
+        torch.set_num_threads(3)
+        train = balanced(train, 1)
+    dev = balanced(dev, 1 if a.cpu_canary else 20)
+    data["actual_train_rows"] = len(train)
+    data["actual_dev_rows"] = len(dev)
+    data["actual_train_order_sha256"] = digest([r["id"] for r in train])
     data["screen_dev_order_sha256"] = digest([r["id"] for r in dev])
     torch.manual_seed(SEED)
     tok = transformers.AutoTokenizer.from_pretrained(a.snapshot, local_files_only=True)
@@ -196,9 +204,13 @@ def main():
     with torch.no_grad():
         for head in (base.get_input_embeddings(), base.get_output_embeddings()):
             head.weight[original:].copy_(head.weight[donor[0]].expand(3,-1))
-    report = {"model": REPO, "revision": REV, "seed": SEED, "decode_cap": CAP, "lr": LR, "accum": ACCUM,
-              "hardware": torch.cuda.get_device_name(), "software": [torch.__version__, transformers.__version__],
-              "data": data, "result": paired(base, tok, train, dev, markers, "cuda")}
+    device = "cpu" if a.cpu_canary else "cuda"
+    accum, cap = (2, 4) if a.cpu_canary else (ACCUM, CAP)
+    report = {"model": REPO, "revision": REV, "seed": SEED, "decode_cap": cap, "lr": LR, "accum": accum,
+              "classification": "engineering_cpu_no_accuracy_claim" if a.cpu_canary else "development_screen_only",
+              "hardware": "CPU" if a.cpu_canary else torch.cuda.get_device_name(),
+              "software": [torch.__version__, transformers.__version__],
+              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap)}
     with a.receipt.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
     print(json.dumps(report))
