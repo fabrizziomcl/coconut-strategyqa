@@ -136,7 +136,7 @@ def save_stage(directory, name, model, stage):
         return {'filename': target.name, 'sha256': hashlib.file_digest(f, 'sha256').hexdigest()}
 
 
-def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None):
+def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None):
     model = model.to(device)
     warm = train_block(model, tok, train, 0, markers, device, accum)
     state = copy.deepcopy(model.cpu().state_dict())
@@ -153,6 +153,8 @@ def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=C
             model.to(device)
         eval_ = score(model, tok, validation, k, markers, device, cap)
         metrics[arm] = {"train": fit, "dev": eval_}
+        if train_probe is not None:
+            metrics[arm]["train_probe"] = score(model, tok, train_probe, k, markers, device, cap)
         for name in ("examples", "updates"):
             assert metrics[arm]["train"][name] == warm[name]
         model.cpu()
@@ -206,12 +208,13 @@ def main():
     access = p.add_mutually_exclusive_group()
     access.add_argument("--authorize-gpu", action="store_true")
     access.add_argument("--gpu-calibration", action="store_true", help="One-GPU engineering calibration; 16 train and 4 dev rows")
+    access.add_argument("--gpu-overfit-gate", action="store_true")
     p.add_argument("--artifacts", type=Path, help="Fresh run directory for private stage model weights; no optimizer resume")
     access.add_argument("--cpu-canary", action="store_true", help="Engineering only: 2 train and 2 dev rows; does not estimate accuracy")
     a = p.parse_args()
     if a.self_test:
         print(json.dumps(self_test())); return
-    if not (a.data and a.snapshot and a.receipt and (a.cpu_canary or ((a.authorize_gpu or a.gpu_calibration) and torch.cuda.device_count() == 1))):
+    if not (a.data and a.snapshot and a.receipt and (a.cpu_canary or ((a.authorize_gpu or a.gpu_calibration or a.gpu_overfit_gate) and torch.cuda.device_count() == 1))):
         p.error("provide private train/dev, pinned snapshot, receipt, and select CPU canary or approved one-GPU pilot")
     if a.receipt.exists():
         p.error("choose a fresh receipt")
@@ -227,12 +230,14 @@ def main():
         train = balanced(train, 1)
     elif a.gpu_calibration:
         train = balanced(train, 8)
-    dev = balanced(dev, 1 if a.cpu_canary else (2 if a.gpu_calibration else 20))
+    if a.gpu_overfit_gate:
+        train = balanced(train, 4)
+    dev = balanced(dev, 1 if a.cpu_canary or a.gpu_overfit_gate else (2 if a.gpu_calibration else 20))
     data["actual_train_rows"] = len(train)
     data["actual_dev_rows"] = len(dev)
     data["actual_train_order_sha256"] = digest([r["id"] for r in train])
     data["screen_dev_order_sha256"] = digest([r["id"] for r in dev])
-    if not a.cpu_canary:
+    if not (a.cpu_canary or a.gpu_overfit_gate):
         expected_dev = ("d99a16ba47100befe56862400593d8291cbfc9b28e1b5f928234a8876ce09a8a" if a.gpu_calibration
                         else "cd0ecc6501f527461bee0123ed02a62f6c23591b197e1ee80b70098d2c710aa7")
         if data["screen_dev_order_sha256"] != expected_dev:
@@ -255,13 +260,31 @@ def main():
             head.weight[original:].copy_(head.weight[donor[0]].expand(3,-1))
     device = "cpu" if a.cpu_canary else "cuda"
     accum, cap = (2, 4) if a.cpu_canary else ((ACCUM, 64) if a.gpu_calibration else (ACCUM, CAP))
+    train_probe = None
+    if a.gpu_overfit_gate:
+        accum, cap = ACCUM, 128
+        train_probe = balanced(train, 2)
+        data["train_probe_sha256"] = digest([r["id"] for r in train_probe])
+        if (data["actual_train_order_sha256"], data["screen_dev_order_sha256"],
+            data["train_probe_sha256"]) != (
+            "919d179466d49cebf655ab77b74c2b1204011f8615a60f2519ec4ff96a4edfe6",
+            "6bd2023260535b29287717fdf9e49a6baa3cc207764a05557f45a5947b6a389b",
+            "3c71a7d6d40adec92fbea773717e59e727e4a70ab5d27d09589c5640418ae13d",
+        ):
+            raise ValueError("frozen engineering gate rows changed")
+        data["training_passes"] = 16
+        train = train * 16
     if a.artifacts:
         a.artifacts.mkdir(exist_ok=False)
     report = {"model": REPO, "revision": REV, "seed": SEED, "decode_cap": cap, "lr": LR, "accum": accum,
-              "classification": "engineering_cpu_no_accuracy_claim" if a.cpu_canary else ("engineering_gpu_calibration" if a.gpu_calibration else "development_screen_only"),
+              "classification": "engineering_cpu_no_accuracy_claim" if a.cpu_canary else ("engineering_gpu_calibration" if a.gpu_calibration else ("engineering_gpu_overfit_gate" if a.gpu_overfit_gate else "development_screen_only")),
               "hardware": "CPU" if a.cpu_canary else torch.cuda.get_device_name(),
               "software": [torch.__version__, transformers.__version__],
-              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap, artifacts=a.artifacts)}
+              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap, artifacts=a.artifacts, train_probe=train_probe)}
+    if a.gpu_overfit_gate:
+        report["format_gate_passed"] = all(
+            report["result"][arm]["train_probe"]["exact"] >= 3 for arm in ("cot", "coconut")
+        )
     with a.receipt.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
     print(json.dumps(report))
