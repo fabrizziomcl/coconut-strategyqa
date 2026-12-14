@@ -98,3 +98,16 @@ Shared warmup 19.47 s. All stages performed 16 optimizer updates on the same ord
 Start fresh from the pinned base snapshot, not the eight-row overfit checkpoints. Use the previously frozen 1,000 balanced training rows and 40 balanced development rows. Use a shared CoT warmup followed by matched CoT and two-latent Coconut forks, each with 125 updates and identical order, seed, optimizer and gradient accumulation. Compare greedy exact match, unparseable rate, cap hits, returned token IDs and time on the same dev rows at a common cap of 128. The cap fits all reference completions but may censor generations; report that difference and do not interpret good performance on this development screen as a held-out result. Answer-only control and additional seeds are follow-up requirements for stronger claims.
 
 One L4, 2 CPU, 8 GiB, compatible Python 3.12 client, existing Modal image; startup 120 s, runtime 2700 s, scale-down 2 s, zero retries. The app runs detached so a desktop disconnect does not abort the single spawned call (https://modal.com/docs/guide/apps). Expected 25–40 min and about US$0.38–0.60 compute; configured time at the earlier per-second rate gives ~US$0.71 nominal maximum, with US$0.75 approved operating ceiling. No new image build, no held-out, no automatic escalation.
+
+### 1,000-row development result (2026-12-14)
+
+[Modal app](https://modal.com/apps/fabrizziomcl/main/ap-6Cgvv12CXPjzvOLnmVvN3L), function call `fc-01M9TW10VKXCQEP18BCR63CQY5`, run `smol-cal-screen-20261214-a1`, source `b15ee42417c550a6617d3f0f7f8748b22ebbf050`. The detached call completed on one NVIDIA L4, PyTorch 2.5.1+cu124 and Transformers 4.57.1. The receipt verified 1,000 balanced training rows, 40 balanced development rows, seed 2026, and no held-out access. Shared warmup and both branches each ran 125 AdamW updates; greedy cap 128.
+
+| Arm | Exact / 40 | Unparseable | Cap hits | New token IDs | Fit seconds | Dev seconds | Peak allocated GiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| CoT | 20 | 3 | 3 | 3,531 | 146.61 | 151.95 | 2.75 |
+| Coconut (2 latent positions) | 26 | 0 | 0 | 2,319 | 415.61 | 307.68 | 3.42 |
+
+Shared warmup took 147.86 s; time summed across training and decoding stages was 19.5 minutes, excluding provider and artifact overhead. Modal lists the receipt, worker log and all three 513.2 MiB stage weights in the private `coconut-small-artifacts` volume at `/smollm2-gpu-calibration-v1/smol-cal-screen-20261214-a1`. Actual provider charge not verified. Receipt weight SHA-256: warmup `38227ab7cecf5514c337c7126aa671c117079c7b2fd15289ae771130f8105d3a`; CoT `80e92a41bd4672ca00c530047baec48040698a1032e43966579a5d81ecb703dc`; Coconut `b3bd658903d2751d9e67499dfb57f1e67fe7d38179251d12028a2347cf3f8be7`.
+
+This single-seed development screen observed +6/40 exact, 34.3% fewer returned IDs and 2.02× decoding time for Coconut under the full-recompute implementation. Returned IDs exclude latent positions, and some CoT outputs hit the cap, so the raw length gap is not a reasoning-efficiency estimate. Aggregate results cannot support paired intervals. Before claiming generalization, add an answer-only control, record per-example outcome pairs, repeat with additional seeds, and quantify the runtime contribution of recomputing latent-prefix forwards. Do not use these stage weights as resume checkpoints.
