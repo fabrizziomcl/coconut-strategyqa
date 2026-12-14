@@ -15,11 +15,12 @@ reasoning steps instead of decoding every intermediate step into text.
 The first target is the GPT-2 Coconut arm of Table 1 on ProntoQA. We use
 regenerated five-hop ProntoQA data and adapt the released four-rank recipe to
 one NVIDIA L4. This is not a claim of numerical equivalence to the original
-FSDP run. SmolLM, Qwen, and ProofWriter extensions remain planned.
+FSDP run. SmolLM2, Qwen3, and ProofWriter are planned extensions with separate acceptance criteria.
 
 - [Run report and protocol](docs/PRONTOQA_RUN_STATUS.md) and [experiment ledger](docs/EXPERIMENT_LEDGER.md)
 - [Data provenance](docs/PRONTOQA_DATA_PROVENANCE.md) and [scientific runner](docs/PRONTOQA_SCIENTIFIC_RUNNER.md)
 - [Checkpoint selection and sealed test procedure](docs/PRONTOQA_HELDOUT_ONCE.md)
+- [Follow-up protocol](docs/COCONUT_EXTENSION_PROTOCOL.md) for token accounting, small backbones, and ProofWriter
 - [Hugging Face artifact index](docs/huggingface/ARTIFACT_INDEX.md) for the model cards, inference weights, and private resume checkpoints
 
 ## Getting Started
