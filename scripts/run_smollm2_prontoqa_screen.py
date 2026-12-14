@@ -6,6 +6,7 @@ import gc
 import hashlib
 import json
 import os
+import random
 import tempfile
 import time
 from pathlib import Path
@@ -21,7 +22,7 @@ CAP = 128
 BASE_SHA = "80521b40281d6ce74e35c9282c22539e75aa0ac8578892b2a59955ef78d55da1"
 
 
-def encode(tok, row, k, markers, training=True):
+def encode(tok, row, k, markers, training=True, answer_only=False):
     x = tok.encode(row["question"].strip() + "\n", add_special_tokens=False)
     if k:
         st, en, latent = markers
@@ -32,13 +33,14 @@ def encode(tok, row, k, markers, training=True):
     n = len(x)
     if training:
         answer = str(row["answer"]).strip().title()
-        completion = "".join(str(s).strip()+"\n" for s in row["steps"][k:])+"### "+answer
+        proof = "" if answer_only else "".join(str(s).strip()+"\n" for s in row["steps"][k:])
+        completion = proof+"### "+answer
         x += tok.encode(completion, add_special_tokens=False) + [tok.eos_token_id]
     return x, n, pos
 
 
-def loss_for(model, tok, row, k, markers, device):
-    ids, n, pos = encode(tok, row, k, markers)
+def loss_for(model, tok, row, k, markers, device, answer_only=False):
+    ids, n, pos = encode(tok, row, k, markers, answer_only=answer_only)
     x = torch.tensor([ids], device=device)
     labels = x[:, 1:].clone()
     labels[:, :n-1] = -100
@@ -51,10 +53,10 @@ def sync(device):
         torch.cuda.synchronize()
 
 
-def train_block(model, tok, rows, k, markers, device, accum=ACCUM):
-    torch.manual_seed(SEED)
+def train_block(model, tok, rows, k, markers, device, accum=ACCUM, *, answer_only=False, seed=SEED):
+    torch.manual_seed(seed)
     if device == "cuda":
-        torch.cuda.manual_seed_all(SEED)
+        torch.cuda.manual_seed_all(seed)
         torch.cuda.reset_peak_memory_stats()
     model.train()
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
@@ -65,7 +67,7 @@ def train_block(model, tok, rows, k, markers, device, accum=ACCUM):
         batch = rows[i:i+accum]
         opt.zero_grad(set_to_none=True)
         for row in batch:
-            loss, n = loss_for(model, tok, row, k, markers, device)
+            loss, n = loss_for(model, tok, row, k, markers, device, answer_only)
             if not torch.isfinite(loss):
                 raise ValueError("non-finite loss")
             (loss/len(batch)).backward()
@@ -85,13 +87,15 @@ def train_block(model, tok, rows, k, markers, device, accum=ACCUM):
 
 
 @torch.inference_mode()
-def score(model, tok, rows, k, markers, device, cap=CAP):
+def score(model, tok, rows, k, markers, device, cap=CAP, *, per_example=False):
     model.eval()
     out = {"exact": 0, "examples": len(rows), "cap_hits": 0, "unparseable": 0,
            "returned_ids": 0, "mean_latent_positions": k}
     sync(device)
     t = time.perf_counter()
-    for row in rows:
+    if per_example:
+        out['rows'] = []
+    for i, row in enumerate(rows):
         ids, _, pos = encode(tok, row, k, markers, training=False)
         pred = []
         for _ in range(cap):
@@ -107,7 +111,11 @@ def score(model, tok, rows, k, markers, device, cap=CAP):
         answer = text.rsplit("###", 1)[-1].strip().lower() if "###" in text else None
         if answer not in ("true", "false"):
             out["unparseable"] += 1
-        out["exact"] += answer == str(row["answer"]).strip().lower()
+        correct = answer == str(row["answer"]).strip().lower()
+        out["exact"] += correct
+        if per_example:
+            out["rows"].append({"index": i, "exact": correct, "parseable": answer in ("true", "false"),
+                                "cap_hit": pred[-1] != tok.eos_token_id, "returned_ids": len(pred)})
     sync(device)
     out["seconds"] = time.perf_counter()-t
     return out
@@ -136,26 +144,29 @@ def save_stage(directory, name, model, stage):
         return {'filename': target.name, 'sha256': hashlib.file_digest(f, 'sha256').hexdigest()}
 
 
-def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None):
+def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None, three_arm=False, seed=SEED):
     model = model.to(device)
-    warm = train_block(model, tok, train, 0, markers, device, accum)
+    warm = train_block(model, tok, train, 0, markers, device, accum, seed=seed)
     if device == "cuda":
         print(json.dumps({"stage": "warmup", "fit_seconds": warm["seconds"]}), flush=True)
     state = copy.deepcopy(model.cpu().state_dict())
     metrics = {"warmup_explicit_cot_shared": warm}
     if artifacts:
         warm["checkpoint"] = save_stage(artifacts, "warmup", model, warm)
-    for arm, k in (("cot", 0), ("coconut", 2)):
+    arms = [("cot", 0), ("coconut", 2)]
+    if three_arm:
+        arms.append(("answer_only", 0))
+    for arm, k in arms:
         model.load_state_dict(state, strict=True)
         model = model.to(device)
-        fit = train_block(model, tok, train, k, markers, device, accum)
+        fit = train_block(model, tok, train, k, markers, device, accum, answer_only=arm == 'answer_only', seed=seed)
         if artifacts:
             model.cpu()
             fit["checkpoint"] = save_stage(artifacts, arm, model, fit)
             model.to(device)
         if device == "cuda":
             print(json.dumps({"stage": arm, "fit_seconds": fit["seconds"]}), flush=True)
-        eval_ = score(model, tok, validation, k, markers, device, cap)
+        eval_ = score(model, tok, validation, k, markers, device, cap, per_example=three_arm)
         if device == "cuda":
             print(json.dumps({"stage": arm, "dev": eval_}), flush=True)
         metrics[arm] = {"train": fit, "dev": eval_}
@@ -196,8 +207,15 @@ def self_test():
         assert ids[n:] == expected and len(pos) == k
     with tempfile.TemporaryDirectory() as folder:
         d = Path(folder)
-        result = paired(model, tok, rows[:2], rows[2:], markers, "cpu", accum=2, cap=2, artifacts=d)
-        for name in ("warmup", "cot", "coconut"):
+        no_cot, n, pos = encode(tok, rows[0], 0, markers, answer_only=True)
+        assert no_cot[n:] == tok.encode("### True") + [2] and not pos
+        result = paired(model, tok, rows[:2], rows[2:], markers, "cpu", accum=2,
+                        cap=2, artifacts=d, three_arm=True, seed=2027)
+        for arm in ("cot", "coconut", "answer_only"):
+            assert result[arm]["dev"]["rows"][0]["index"] == 0
+            assert result[arm]["train"]["updates"] == 1
+        assert result["answer_only"]["train"]["sequence_tokens"] < result["cot"]["train"]["sequence_tokens"]
+        for name in ("warmup", "cot", "coconut", "answer_only"):
             restored = torch.load(d/(name+".pt"), map_location="cpu", weights_only=True)
             assert restored["stage"] == name and set(restored["model"]) == set(model.state_dict())
     assert result["cot"]["train"]["updates"] == result["coconut"]["train"]["updates"] == 1
@@ -217,7 +235,11 @@ def main():
     access.add_argument("--gpu-overfit-gate", action="store_true")
     p.add_argument("--artifacts", type=Path, help="Fresh run directory for private stage model weights; no optimizer resume")
     access.add_argument("--cpu-canary", action="store_true", help="Engineering only: 2 train and 2 dev rows; does not estimate accuracy")
+    p.add_argument("--three-arm", action="store_true")
+    p.add_argument("--seed", type=int, choices=(2026, 2027, 2028), default=SEED)
     a = p.parse_args()
+    if (a.three_arm or a.seed != SEED) and not a.authorize_gpu:
+        p.error("the extended comparison uses the full train/dev screen")
     if a.self_test:
         print(json.dumps(self_test())); return
     if not (a.data and a.snapshot and a.receipt and (a.cpu_canary or ((a.authorize_gpu or a.gpu_calibration or a.gpu_overfit_gate) and torch.cuda.device_count() == 1))):
@@ -250,7 +272,10 @@ def main():
             raise ValueError("frozen development sample order changed")
     if a.gpu_calibration and data["actual_train_order_sha256"] != "28c938f918e55ff0e7a644bfaf6f123c246ba14dda5c63ec376b2a8efc8afe1b":
         raise ValueError("frozen calibration training sample order changed")
-    torch.manual_seed(SEED)
+    if a.seed != SEED:
+        random.Random(a.seed).shuffle(train)
+    data["fit_train_order_sha256"] = digest([r["id"] for r in train])
+    torch.manual_seed(a.seed)
     tok = transformers.AutoTokenizer.from_pretrained(a.snapshot, local_files_only=True)
     base = transformers.AutoModelForCausalLM.from_pretrained(a.snapshot, local_files_only=True,
                                                               use_safetensors=True, dtype=torch.float32)
@@ -282,11 +307,11 @@ def main():
         train = train * 16
     if a.artifacts:
         a.artifacts.mkdir(exist_ok=False)
-    report = {"model": REPO, "revision": REV, "seed": SEED, "decode_cap": cap, "lr": LR, "accum": accum,
+    report = {"model": REPO, "revision": REV, "seed": a.seed, "decode_cap": cap, "lr": LR, "accum": accum,
               "classification": "engineering_cpu_no_accuracy_claim" if a.cpu_canary else ("engineering_gpu_calibration" if a.gpu_calibration else ("engineering_gpu_overfit_gate" if a.gpu_overfit_gate else "development_screen_only")),
               "hardware": "CPU" if a.cpu_canary else torch.cuda.get_device_name(),
               "software": [torch.__version__, transformers.__version__],
-              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap, artifacts=a.artifacts, train_probe=train_probe)}
+              "data": data, "result": paired(base, tok, train, dev, markers, device, accum=accum, cap=cap, artifacts=a.artifacts, train_probe=train_probe, three_arm=a.three_arm, seed=a.seed)}
     if a.gpu_overfit_gate:
         report["format_gate_passed"] = all(
             report["result"][arm]["train_probe"]["exact"] >= 3 for arm in ("cot", "coconut")
