@@ -1,0 +1,208 @@
+"""Development-only, matched SmolLM2 CoT vs two-latent Coconut screening."""
+from __future__ import annotations
+import argparse
+import copy
+import gc
+import hashlib
+import json
+import time
+from pathlib import Path
+
+import torch
+import transformers
+from probe_coconut_smollm2_pretrained_cpu import REPO, REV, MARKERS, forward
+
+SEED = 2026
+ACCUM = 8
+LR = 2e-5
+CAP = 192
+BASE_SHA = "80521b40281d6ce74e35c9282c22539e75aa0ac8578892b2a59955ef78d55da1"
+
+
+def encode(tok, row, k, markers, training=True):
+    x = tok.encode(row["question"].strip() + "\n", add_special_tokens=False)
+    if k:
+        st, en, latent = markers
+        pos = tuple(range(len(x) + 1, len(x) + k + 1))
+        x += [st] + [latent] * k + [en]
+    else:
+        pos = ()
+    n = len(x)
+    if training:
+        answer = str(row["answer"]).strip().title()
+        completion = "".join(str(s).strip()+"\n" for s in row["steps"][k:])+"### "+answer
+        x += tok.encode(completion, add_special_tokens=False) + [tok.eos_token_id]
+    return x, n, pos
+
+
+def loss_for(model, tok, row, k, markers, device):
+    ids, n, pos = encode(tok, row, k, markers)
+    x = torch.tensor([ids], device=device)
+    labels = x[:, 1:].clone()
+    labels[:, :n-1] = -100
+    logits, _ = forward(model, x, torch.ones_like(x), pos)
+    return torch.nn.functional.cross_entropy(logits[:, :-1].flatten(0, 1), labels.flatten()), len(ids)
+
+
+def sync(device):
+    if device == "cuda":
+        torch.cuda.synchronize()
+
+
+def train_block(model, tok, rows, k, markers, device, accum=ACCUM):
+    torch.manual_seed(SEED)
+    if device == "cuda":
+        torch.cuda.manual_seed_all(SEED)
+        torch.cuda.reset_peak_memory_stats()
+    model.train()
+    opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
+    totals = {"examples": 0, "updates": 0, "sequence_tokens": 0, "example_mean_loss": 0.0}
+    sync(device)
+    t = time.perf_counter()
+    for i in range(0, len(rows), accum):
+        batch = rows[i:i+accum]
+        opt.zero_grad(set_to_none=True)
+        for row in batch:
+            loss, n = loss_for(model, tok, row, k, markers, device)
+            if not torch.isfinite(loss):
+                raise ValueError("non-finite loss")
+            (loss/len(batch)).backward()
+            totals["examples"] += 1
+            totals["sequence_tokens"] += n
+            totals["example_mean_loss"] += float(loss.detach())
+        g = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0, error_if_nonfinite=True)
+        if not torch.isfinite(g):
+            raise ValueError("non-finite gradient")
+        opt.step()
+        totals["updates"] += 1
+    sync(device)
+    totals["seconds"] = time.perf_counter()-t
+    totals["example_mean_loss"] /= totals["examples"]
+    totals["peak_allocated_bytes"] = torch.cuda.max_memory_allocated() if device == "cuda" else None
+    return totals
+
+
+@torch.inference_mode()
+def score(model, tok, rows, k, markers, device, cap=CAP):
+    model.eval()
+    out = {"exact": 0, "examples": len(rows), "cap_hits": 0, "unparseable": 0,
+           "returned_ids": 0, "mean_latent_positions": k}
+    sync(device)
+    t = time.perf_counter()
+    for row in rows:
+        ids, _, pos = encode(tok, row, k, markers, training=False)
+        pred = []
+        for _ in range(cap):
+            x = torch.tensor([ids+pred], device=device)
+            logits, _ = forward(model, x, torch.ones_like(x), pos)
+            nxt = int(logits[0, -1].argmax())
+            pred.append(nxt)
+            if nxt == tok.eos_token_id:
+                break
+        out["cap_hits"] += pred[-1] != tok.eos_token_id
+        out["returned_ids"] += len(pred)
+        text = tok.decode(pred, skip_special_tokens=True)
+        answer = text.rsplit("###", 1)[-1].strip().lower() if "###" in text else None
+        if answer not in ("true", "false"):
+            out["unparseable"] += 1
+        out["exact"] += answer == str(row["answer"]).strip().lower()
+    sync(device)
+    out["seconds"] = time.perf_counter()-t
+    return out
+
+
+def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP):
+    model = model.to(device)
+    warm = train_block(model, tok, train, 0, markers, device, accum)
+    state = copy.deepcopy(model.cpu().state_dict())
+    metrics = {"warmup_explicit_cot_shared": warm}
+    for arm, k in (("cot", 0), ("coconut", 2)):
+        model.load_state_dict(state, strict=True)
+        model = model.to(device)
+        fit = train_block(model, tok, train, k, markers, device, accum)
+        eval_ = score(model, tok, validation, k, markers, device, cap)
+        metrics[arm] = {"train": fit, "dev": eval_}
+        for name in ("examples", "updates"):
+            assert metrics[arm]["train"][name] == warm[name]
+        model.cpu()
+        gc.collect()
+    assert metrics["cot"]["train"]["updates"] == metrics["coconut"]["train"]["updates"]
+    return metrics
+
+
+class ToyTokenizer:
+    eos_token_id = 2
+
+    def encode(self, text, add_special_tokens=False):
+        return [10 + (ord(ch) % 40) for ch in text]
+
+    def decode(self, tokens, skip_special_tokens=True):
+        return ""
+
+
+def self_test():
+    torch.set_num_threads(2)
+    torch.manual_seed(SEED)
+    cfg = transformers.LlamaConfig(vocab_size=64, hidden_size=16, intermediate_size=32,
+                                   num_hidden_layers=1, num_attention_heads=2,
+                                   num_key_value_heads=2, max_position_embeddings=128)
+    model = transformers.LlamaForCausalLM(cfg)
+    rows = [{"question": q, "steps": ["A", "B", "C"], "answer": a}
+            for q, a in [("A?", "True"), ("B?", "False"), ("C?", "True")]]
+    tok = ToyTokenizer()
+    markers = (3, 4, 5)
+    for k in (0, 2):
+        ids, n, pos = encode(tok, rows[0], k, markers)
+        expected = tok.encode("".join(x+"\n" for x in rows[0]["steps"][k:])+"### True")+[2]
+        assert ids[n:] == expected and len(pos) == k
+    result = paired(model, tok, rows[:2], rows[2:], markers, "cpu", accum=2, cap=2)
+    assert result["cot"]["train"]["updates"] == result["coconut"]["train"]["updates"] == 1
+    assert result["cot"]["dev"]["examples"] == result["coconut"]["dev"]["examples"] == 1
+    return {"case": "synthetic paired screening", "metrics": result, "test_opened": False}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--self-test", action="store_true")
+    p.add_argument("--data", type=Path)
+    p.add_argument("--snapshot", type=Path)
+    p.add_argument("--receipt", type=Path)
+    p.add_argument("--authorize-gpu", action="store_true")
+    a = p.parse_args()
+    if a.self_test:
+        print(json.dumps(self_test())); return
+    if not (a.data and a.snapshot and a.receipt and a.authorize_gpu and torch.cuda.device_count() == 1):
+        p.error("real pilot requires private train/dev, pinned snapshot, receipt and explicit one-GPU approval")
+    if a.receipt.exists():
+        p.error("choose a fresh receipt")
+    from freeze_smollm2_prontoqa_subset import freeze, balanced, digest
+    assert a.snapshot.name == REV
+    with (a.snapshot / "model.safetensors").open("rb") as f:
+        assert hashlib.file_digest(f, "sha256").hexdigest() == BASE_SHA
+    train, dev, data = freeze(a.data)
+    dev = balanced(dev, 20)
+    data["screen_dev_order_sha256"] = digest([r["id"] for r in dev])
+    torch.manual_seed(SEED)
+    tok = transformers.AutoTokenizer.from_pretrained(a.snapshot, local_files_only=True)
+    base = transformers.AutoModelForCausalLM.from_pretrained(a.snapshot, local_files_only=True,
+                                                              use_safetensors=True, dtype=torch.float32)
+    original = len(tok)
+    assert all(tok.add_tokens(x) == 1 for x in MARKERS)
+    markers = tuple(tok.convert_tokens_to_ids(MARKERS))
+    assert markers == (49152,49153,49154)
+    base.resize_token_embeddings(len(tok), mean_resizing=False)
+    donor = tok.encode(":", add_special_tokens=False)
+    assert len(donor) == 1
+    with torch.no_grad():
+        for head in (base.get_input_embeddings(), base.get_output_embeddings()):
+            head.weight[original:].copy_(head.weight[donor[0]].expand(3,-1))
+    report = {"model": REPO, "revision": REV, "seed": SEED, "decode_cap": CAP, "lr": LR, "accum": ACCUM,
+              "hardware": torch.cuda.get_device_name(), "software": [torch.__version__, transformers.__version__],
+              "data": data, "result": paired(base, tok, train, dev, markers, "cuda")}
+    with a.receipt.open("x", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()
