@@ -16,6 +16,8 @@ OUTPUT_VOLUME = "coconut-small-artifacts"
 GPU = "L4"
 TIMEOUT = 600
 STARTUP = 120
+SCALEDOWN = 2
+IMAGE_PYTHON = (3, 12)
 SOURCES = ("run_smollm2_prontoqa_screen.py", "probe_coconut_smollm2_pretrained_cpu.py",
            "freeze_smollm2_prontoqa_subset.py", "gpt2_l4_preflight_worker.py", "prepare_prontoqa.py")
 DATA = {
@@ -125,13 +127,16 @@ def main():
     a = p.parse_args()
     if not re.fullmatch(r"smol-cal-[a-z0-9-]{8,45}", a.run_id):
         p.error("unique run ID required, prefixed smol-cal-")
+    if a.approved_calibration and sys.version_info[:2] != IMAGE_PYTHON:
+        p.error("the serialized worker requires local Python 3.12 to match the existing Modal image")
     mounts = inputs(a.data, a.snapshot, a.wheels, Path(__file__).resolve().parent)
     code_sha = {local.name: sha(local) for local, dest in mounts if dest.startswith("/work/code/")}
     print(json.dumps({"dry_run": not a.approved_calibration, "run_id": a.run_id,
                       "image": IMAGE_ID, "data_mounts": list(DATA), "test_mounted": False,
                       "mount_count": len(mounts), "mounted_bytes": sum(s.stat().st_size for s,_ in mounts),
                       "gpu": GPU, "cpu": 2, "memory_mb": 8192, "runtime_timeout_s": TIMEOUT,
-                      "startup_timeout_s": STARTUP, "retry_count": 0, "code_sha256": code_sha}), flush=True)
+                      "startup_timeout_s": STARTUP, "scaledown_window_s": SCALEDOWN,
+                      "image_python": ".".join(map(str, IMAGE_PYTHON)), "retry_count": 0, "code_sha256": code_sha}), flush=True)
     if not a.approved_calibration:
         return
     import modal
@@ -146,7 +151,7 @@ def main():
     job = app.function(image=image, gpu=GPU, cpu=2.0, memory=8192, serialized=True,
                        volumes={"/runtime": runtime, "/out": out}, timeout=TIMEOUT,
                        startup_timeout=STARTUP, retries=0, max_containers=1, min_containers=0,
-                       scaledown_window=1, single_use_containers=True, block_network=True,
+                       scaledown_window=SCALEDOWN, single_use_containers=True, block_network=True,
                        include_source=False)(worker)
     with modal.enable_output(), app.run(environment_name=ENVIRONMENT):
         call = job.spawn(a.run_id, code_sha)
