@@ -28,6 +28,8 @@ Single scored pass: raw stage 8, six latent positions, greedy batch 1, maximum 1
 
 ## Inference contract
 
+Do not use Transformers 4.57.1 for this wrapper: the native checkpoint loaded strictly, but generation failed because that GPT-2 version expects a cache object and the pinned wrapper passes a legacy list. The CPU parity check targets Transformers 4.46.2 and tokenizers 0.20.3; no new held-out evaluation is used.
+
 Use the exact Meta Coconut wrapper, the expanded GPT-2 config and tokenizer shipped with the inference package, and strict loading of `coconut.safetensors`. Marker IDs: start 50257, end 50258, latent 50259. Add six latent markers for the evaluated protocol. Treat the training resume checkpoint as a distinct private artifact. Verify the model-package hashes before loading.
 
 [Protocol and scored evaluation](https://github.com/fabrizziomcl/coconut-strategyqa/blob/review/coconut-prontoqa-hub-20261211/docs/PRONTOQA_HELDOUT_ONCE.md) · [Artifact status and hashes](https://github.com/fabrizziomcl/coconut-strategyqa/blob/review/coconut-prontoqa-hub-20261211/docs/huggingface/ARTIFACT_INDEX.md)
