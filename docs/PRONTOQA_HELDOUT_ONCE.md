@@ -125,3 +125,16 @@ The one-shot claim was consumed; do not run the held-out evaluation again
 under this selection. Any token-accounting follow-up should start from the
 existing private predictions and upstream evaluation code, not another test
 dispatch.
+
+### Token-accounting audit (no new inference)
+
+The recorded mean counts returned IDs after slicing off the entire prompt,
+including the six prefixed latent placeholders. None of the 800 returned
+sequences contained an EOS ID or hit the 128-token cap. Median was 24, p95
+was 27, maximum 30, and none had nine or fewer new IDs. Thus the gap is not
+caused by including the prompt, counting EOS, or a few long outliers.
+The [pinned upstream scoring loop](https://github.com/facebookresearch/coconut/blob/27273cb8cca4bb763c041a63b036d0c3b7cbbb48/run.py#L450-L500)
+reports exact-match accuracy and CoT match, but does not compute the paper's
+mean token line in that loop. Verify the paper's token-counting implementation
+and inspect text-before-answer behavior in the saved outputs before attributing
+the gap to a specific training choice. No test rerun was made.
