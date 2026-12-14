@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 from pathlib import Path
-import runpy
 import subprocess
 
 SOURCE_REVISION = "27273cb8cca4bb763c041a63b036d0c3b7cbbb48"
@@ -29,14 +28,16 @@ def main():
         raise RuntimeError("Install transformers==4.46.2 and tokenizers==0.20.3")
     revision = subprocess.check_output(
         ["git", "-C", str(args.upstream), "rev-parse", "HEAD"], text=True).strip()
-    source = args.upstream / "coconut.py"
-    if revision != SOURCE_REVISION or hashlib.sha256(source.read_bytes()).hexdigest() != SOURCE_SHA256:
+    source = subprocess.check_output(["git", "-C", str(args.upstream), "show", f"{SOURCE_REVISION}:coconut.py"])
+    if revision != SOURCE_REVISION or hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
         raise ValueError("The local Coconut source does not match the pinned revision and digest")
     weight_file = args.snapshot / "coconut.safetensors"
     with weight_file.open("rb") as handle:
         if hashlib.file_digest(handle, "sha256").hexdigest() != WEIGHT_SHA256:
             raise ValueError("Inference weights do not match the verified export")
-    coconut = runpy.run_path(str(source))["Coconut"]
+    namespace = {"__name__": "coconut_pinned_inference"}
+    exec(compile(source, "coconut.py", "exec"), namespace)
+    coconut = namespace["Coconut"]
     assets = args.snapshot / "inference_assets"
     tokenizer = transformers.AutoTokenizer.from_pretrained(assets, local_files_only=True)
     start, end, thought = tokenizer.convert_tokens_to_ids(
