@@ -146,7 +146,7 @@ def main():
     job = app.function(image=image, gpu=GPU, cpu=2.0, memory=8192, serialized=True,
                        volumes={"/runtime": runtime, "/out": out}, timeout=TIMEOUT,
                        startup_timeout=STARTUP, retries=0, max_containers=1, min_containers=0,
-                       scaledown_window=0, single_use_containers=True, block_network=True,
+                       scaledown_window=1, single_use_containers=True, block_network=True,
                        include_source=False)(worker)
     with modal.enable_output(), app.run(environment_name=ENVIRONMENT):
         call = job.spawn(a.run_id, code_sha)
