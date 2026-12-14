@@ -111,3 +111,23 @@ One L4, 2 CPU, 8 GiB, compatible Python 3.12 client, existing Modal image; start
 Shared warmup took 147.86 s; time summed across training and decoding stages was 19.5 minutes, excluding provider and artifact overhead. Modal lists the receipt, worker log and all three 513.2 MiB stage weights in the private `coconut-small-artifacts` volume at `/smollm2-gpu-calibration-v1/smol-cal-screen-20261214-a1`. Actual provider charge not verified. Receipt weight SHA-256: warmup `38227ab7cecf5514c337c7126aa671c117079c7b2fd15289ae771130f8105d3a`; CoT `80e92a41bd4672ca00c530047baec48040698a1032e43966579a5d81ecb703dc`; Coconut `b3bd658903d2751d9e67499dfb57f1e67fe7d38179251d12028a2347cf3f8be7`.
 
 This single-seed development screen observed +6/40 exact, 34.3% fewer returned IDs and 2.02× decoding time for Coconut under the full-recompute implementation. Returned IDs exclude latent positions, and some CoT outputs hit the cap, so the raw length gap is not a reasoning-efficiency estimate. Aggregate results cannot support paired intervals. Before claiming generalization, add an answer-only control, record per-example outcome pairs, repeat with additional seeds, and quantify the runtime contribution of recomputing latent-prefix forwards. Do not use these stage weights as resume checkpoints.
+
+### 2026-12-14 — Three-arm SmolLM2 ProntoQA development screen, seed 2026
+
+[Modal app](https://modal.com/apps/fabrizziomcl/main/ap-lP6HWrQxQGQXHqJ9bj5yWs), call `fc-01M9V0HKRWA07507EZJK81KRPC`, run `smol-cal-three-arm-2026-20261214-a1`, source `6bf14b448f7314d9cea6ea6763e8e8dca103ff1a`. One NVIDIA L4, PyTorch 2.5.1+cu124, Transformers 4.57.1; pinned SmolLM2-135M revision `93efa2f097d58c2a74874c7e644dbc9b0cee75a2`. Shared CoT warmup (137.41 s) and each arm: 1,000 train rows, 125 updates. Greedy cap 128, 40 aligned dev rows (indices 0–39), no held-out access. Answer-only follows shared CoT warmup; it is not the paper's from-base No-CoT, and receives fewer supervised text tokens.
+
+| Arm | Exact / 40 | Parseable / 40 | Cap hits | Returned text IDs | Fit s | Dev s |
+|---|---:|---:|---:|---:|---:|---:|
+| cot | 20 | 37 | 3 | 3531 | 134.38 | 141.02 |
+| coconut | 26 | 40 | 0 | 2319 | 395.75 | 280.19 |
+| answer_only | 20 | 40 | 0 | 120 | 138.78 | 5.01 |
+
+Paired exact-only disagreements (first method only / second method only): CoT vs Coconut 4/10; CoT vs answer-only 13/13; Coconut vs answer-only 14/8. Coconut's two latent positions per example are excluded from returned text IDs. Coconut used 34.3% fewer returned IDs but took 1.99× CoT's measured dev time (about 56× answer-only on this setup). Equal aggregate accuracy for CoT and answer-only masks 26 disagreements. Summed fit and dev stages including shared warmup took 20.54 min, excluding overhead; actual Modal charge not verified.
+
+Private Modal volume `coconut-small-artifacts:/smollm2-gpu-calibration-v1/smol-cal-three-arm-2026-20261214-a1`: persisted receipt matched result, receipt SHA-256 `c829086e7e6e9bb0c49d68e401d5e679347b8e46f3068f9cd95587ab0bfe83c4`, worker log SHA-256 `da9f7923e0810e5d875fe6fa5dbf85b829cdf69248406f139de808bd93f877b0`. All four 513.2 MiB weight files listed; receipt SHA-256 values (bytes not re-downloaded):
+- Warmup: `b27a884f63227548ae78389ecbc30fe91321f568c75777da2856817c2548b766`
+- cot: `9928f4aedf6f3b9151c8df5be6e57f87d794ffb3ac597825da0711a84c572b02`
+- coconut: `44253bcd0a9014973b42faf6c38ea6726773b05b9df1e0a699e5c50e60ac6f8d`
+- answer_only: `87603fed902b4f596d1a466940004325fb87d356b7ed8aec81998420fc11b253`
+
+This is one development seed on 40 examples, not an independent replication of the previous two-arm screen (same seed and data). Repeat fixed protocol with seeds 2027 and 2028 before interpreting robustness; report per-seed paired differences on these same examples rather than treating them as new independent rows. Keep the test closed.
