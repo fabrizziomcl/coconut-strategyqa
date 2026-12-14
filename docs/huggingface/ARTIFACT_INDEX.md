@@ -7,12 +7,12 @@ do not upload from an active writer or put weights in GitHub or Git LFS.
 
 | Artifact | Destination | Status |
 | --- | --- | --- |
-| GPT-2 ProntoQA inference | Proposed Hub model repository: `fabrizziomcl/coconut-gpt2-prontoqa` | Selected epoch 23 exported privately; all 150 tensors verified byte-equivalent by dtype, shape and value. Inference smoke and Hub upload tracked separately. |
+| GPT-2 ProntoQA inference | [Private Hub snapshot](https://huggingface.co/fabrizziomcl/coconut-gpt2-prontoqa/tree/47f48e8ef613f0c9e97896658cd2933c658b439a) | Available at `47f48e8ef613f0c9e97896658cd2933c658b439a`; remote SHA-256 verified and CPU generation matched the native checkpoint |
 | GPT-2 ProntoQA resume snapshots | Proposed private Hub model repository: `fabrizziomcl/coconut-gpt2-prontoqa-checkpoints` | Pending a completed boundary and approved copy |
 | SmolLM and Qwen extensions | Separate Hub model repos or separately identified model variants | Not run; no artifacts |
 | ProntoQA / extensions | Official data and generation sources linked from GitHub | Do not redistribute examples before license and split-handling review |
 
-Repository IDs above are proposed destinations, not download links.
+Unlinked repository IDs above are proposed destinations, not download links.
 For each uploaded artifact, replace its pending entry with the exact Hub
 commit URL, files, checksum manifest and linked GitHub code revision. Use
 immutable Hub revisions in commands and reports rather than `main`.
@@ -21,7 +21,7 @@ immutable Hub revisions in commands and reports rather than `main`.
 
 - Checkpoint: epoch 23 (zero-based epoch 22), SHA-256 `2cf24bc8de58508e5595dc12b9b345e54325759671967afbfc03562f60b9f6ed`.
 - `coconut.safetensors`: 806,583,336 bytes, SHA-256 `f314d6b0c8e3aca5f28f7a734094ba1f3a10b1c54fe041cc591c7ec6a22dde0d`. Full Coconut wrapper state dictionary; no optimizer, RNG, data or predictions.
-- Reopened the export and verified the same keys, shapes, dtypes and exact tensor values against the frozen checkpoint. This is a serialization check, not an inference test or a Hub receipt.
+- Reopened the export and verified the same keys, shapes, dtypes and exact tensor values against the frozen checkpoint. A separate CPU test with Transformers 4.46.2 generated exactly matching token sequences on two synthetic prompts; the included offline loader also ran successfully. The private Hub revision retains the same weight digest. No test rows were opened.
 
 ## Artifact contracts
 
