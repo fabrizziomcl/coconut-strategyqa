@@ -92,3 +92,36 @@ Before reading test bytes, persist and re-verify a separate immutable
 run-specific claim on the private results volume. Do not promote the probe
 claim or remove a consumed real claim. No real test or release is authorized
 by the probe approval.
+
+## Held-out closeout (2026-12-13 Lima)
+
+The approved single attempt completed on Modal at 20:28:31 Lima, with no
+active tasks remaining. It used one NVIDIA L4, the frozen epoch-23 checkpoint,
+seed 0, and raw stage 8 with six latent positions, greedy batch 1, and a
+128-new-token ceiling. The provider's terminal return, private summary, durable
+claim chain and result-file digest agreed. A synthetic provider-only check had
+previously verified duplicate Dict claims and no-overwrite volume commits.
+Private per-example outputs were not included in GitHub or released.
+
+| Metric | This run | Coconut Table 1 |
+| --- | ---: | ---: |
+| ProntoQA answer exact match | **797/800 (99.625%)** | 99.8 ± 0.2% |
+| Mean newly returned token IDs | **23.87375** | 9.0 reported tokens |
+| Worker time | **620.007 s** | Not compared |
+| Modal credits for the test attempt | **US$0.18324885** | Not compared |
+
+The single-seed accuracy is descriptively 0.175 percentage points below [the
+paper's result](https://arxiv.org/html/2412.06769v4#S5.T1). Its closeness is
+not evidence of equivalence or a multi-seed replication. The paper's token
+efficiency was not reproduced as measured. Counting rules, checkpoint choice,
+training setup, and generated traces should be audited before attributing the
+difference to latent reasoning. This run used a single-device L4 adaptation
+rather than the author's distributed recipe.
+
+Result SHA-256: `5606c7a3660101895fb4f8f84454b3a3261d5b9996c2fd6d3995e4ba9ca62895`.
+Durable execution claim SHA-256:
+`01b93e4433a78bd99ffbbc4ed7a7cf1abe4e6368581b9308b2332197896c8863`.
+The one-shot claim was consumed; do not run the held-out evaluation again
+under this selection. Any token-accounting follow-up should start from the
+existing private predictions and upstream evaluation code, not another test
+dispatch.
