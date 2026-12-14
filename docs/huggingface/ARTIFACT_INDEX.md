@@ -8,7 +8,7 @@ do not upload from an active writer or put weights in GitHub or Git LFS.
 | Artifact | Destination | Status |
 | --- | --- | --- |
 | GPT-2 ProntoQA inference | [Private Hub snapshot](https://huggingface.co/fabrizziomcl/coconut-gpt2-prontoqa/tree/47f48e8ef613f0c9e97896658cd2933c658b439a) | Available at `47f48e8ef613f0c9e97896658cd2933c658b439a`; remote SHA-256 verified and CPU generation matched the native checkpoint |
-| GPT-2 ProntoQA resume snapshots | Proposed private Hub model repository: `fabrizziomcl/coconut-gpt2-prontoqa-checkpoints` | Pending a completed boundary and approved copy |
+| GPT-2 ProntoQA resume snapshots | [Private backup snapshot](https://huggingface.co/fabrizziomcl/coconut-gpt2-prontoqa-checkpoints/tree/9932ae2a4f6f9ffcd2a694f54064ac0243ac640c) | Available; selected epoch 23 and final epoch 50 both verified by remote SHA-256 and exact size |
 | SmolLM and Qwen extensions | Separate Hub model repos or separately identified model variants | Not run; no artifacts |
 | ProntoQA / extensions | Official data and generation sources linked from GitHub | Do not redistribute examples before license and split-handling review |
 
@@ -22,6 +22,10 @@ immutable Hub revisions in commands and reports rather than `main`.
 - Checkpoint: epoch 23 (zero-based epoch 22), SHA-256 `2cf24bc8de58508e5595dc12b9b345e54325759671967afbfc03562f60b9f6ed`.
 - `coconut.safetensors`: 806,583,336 bytes, SHA-256 `f314d6b0c8e3aca5f28f7a734094ba1f3a10b1c54fe041cc591c7ec6a22dde0d`. Full Coconut wrapper state dictionary; no optimizer, RNG, data or predictions.
 - Reopened the export and verified the same keys, shapes, dtypes and exact tensor values against the frozen checkpoint. A separate CPU test with Transformers 4.46.2 generated exactly matching token sequences on two synthetic prompts; the included offline loader also ran successfully. The private Hub revision retains the same weight digest. No test rows were opened.
+
+## Checkpoint backups
+
+The private Hub revision `9932ae2a4f6f9ffcd2a694f54064ac0243ac640c` stores `selected-epoch-023.pt` (`2cf24bc8de58508e5595dc12b9b345e54325759671967afbfc03562f60b9f6ed`) and `final-epoch-050.pt` (`d50acafea81de0db519a8e14e9eca83c5491200b905a7d57f00c6861493f16a9`), each 1,802,285,194 bytes. Both include model, optimizer and RNG state. The portable selection and checkpoint manifest are included; no held-out rows or predictions were uploaded. Remote size and SHA-256 were verified; resuming a new Modal job from a fresh Hub download was not tested. The original Modal journal remains the source of truth for continuation.
 
 ## Artifact contracts
 
