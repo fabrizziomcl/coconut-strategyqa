@@ -119,7 +119,7 @@ def pick(run_dir, data_dir, protocol_sha):
     return {"schema": SCHEMA, "status":"selection_locked_before_test",
             "protocol_sha256":protocol_sha, "checkpoint_selection":plan["checkpoint_selection"],
             "epoch_count":len(index), "validated_epoch_receipts":index,
-            "selected":dict(best,checkpoint=str(path.relative_to(run_dir))),
+            "selected":dict(best,checkpoint=path.relative_to(run_dir).as_posix()),
             "dev_sha256":data["splits"]["validation"]["sha256"],
             "test_split_commitment_sha256":data["splits"]["test"]["sha256"],
             "test_examples_opened":0}
