@@ -170,3 +170,11 @@ The [CPU probe](../scripts/probe_coconut_qwen3_pretrained_cpu.py) passed against
 Both latent gradients were finite and nonzero (0.080694, 0.058471). Ignored-label invariance, latent intervention, update impact, right-padding/duplicate-batch invariance, and strict post-update state-dict reload passed. Post-reload logits were exactly equal with identical greedy IDs on the checked positions. Receipt SHA-256: `10fc06bb2fdc5702dfd7d8b10786a4a15d47e4cf4d02d5448a5260be56d99864`. The `torch_dtype` deprecation warning did not affect the run.
 
 This is compatibility evidence, not a ProntoQA score, a generated-answer parity test, or a GPU runtime measurement. No benchmark row or held-out split was accessed. Next gate: adapt the paired three-arm runner for Qwen, then exercise one tiny ProntoQA train/dev-only batch on CPU before any GPU calibration.
+
+### 2026-12-14 — Qwen3 reference length and next-run gate
+
+On the same 40 fixed balanced ProntoQA development rows used for SmolLM2 (order SHA-256 `cd0ecc6501f527461bee0123ed02a62f6c23591b197e1ee80b70098d2c710aa7`), all known-format Qwen3 reference completions parsed correctly. Token ranges including the appended EOS: CoT 75–95, Coconut (two latents) 47–60, answer-only 3–3. All 40/40 references per arm fit the fixed 128-token limit. These are reference lengths, not predictions. No held-out reads.
+
+The [engineering canary](../scripts/run_qwen3_prontoqa_cpu_canary.py) uses the original Qwen3 snapshot offline, two train and two dev rows (one per class), shared CoT warmup, one AdamW update per arm, and strict stage reload with greedy ID equality. The eight-token decode cap is only a smoke check. Reserved vocabulary rows with no tokenizer mapping are not sampled. This does not validate accuracy, deployable weights, or GPU memory usage.
+
+After the CPU canary passes, calibrate the unchanged three-arm comparison on one L4 before deciding whether to scale Qwen3: 16 balanced training rows, 4 balanced dev rows, cap 128, two optimizer updates per arm plus shared warmup; measure each stage, peak VRAM, output parsing and reproducible artifact writes. Use pinned dependencies and snapshot and no test mount. Do not extrapolate across different GPUs or treat format/accuracy from four examples as evidence. Size the longer three-seed comparison only from observed compute, memory and artifact overhead.
