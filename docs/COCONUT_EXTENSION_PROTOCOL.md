@@ -81,3 +81,14 @@ The CPU-only replay in scripts/audit_smollm2_calibration_dev.py uses the same fo
 With the two SHA-verified Modal weights and the same four development rows per arm, a CPU replay (Torch 2.9.1+cpu, Transformers 4.57.2) found no answer delimiter or EOS at 64, 128 or 192 generated IDs. All four generations per arm hit each cap. The evaluator did parse all 40 known-format references per arm. Receipt SHA-256: 7e1cf4370536ac93451ea9ad403f3615af2f415a6516d32d89ea37add1df1036. This local result is a diagnostic with only two fine-tuning updates per arm and is not an estimate of trained performance. No test access.
 
 Before the 1,000-row screen, run an overfit diagnostic on eight balanced train rows, repeated for 16 identical-order passes (16 updates per stage with accumulation 8), shared CoT warmup and matched CoT/two-latent forks. Score four of those training rows and report two unseen dev rows separately, using greedy decoding capped equally at 128. A pass requires at least 3/4 exact on the training probe in each arm. Passing checks the end-to-end ability to emit answers, not generalization; failure blocks automatic scale-up and calls for a loss/token-format audit. Never use held-out data. Launch only after approval, on one L4 with the existing image, same startup/runtime timeouts, no automatic retries.
+
+### Answer-format gate passed (2026-12-14)
+
+[Modal app](https://modal.com/apps/fabrizziomcl/main/ap-uXTN2ilsEFh0VyR5OXiaqV), call fc-01M9TV8AZD8TJR1ZH4V9RSE08P, run smol-cal-overfit-20261214-a1, source 1b365382d23b00682043585f211853690b228eb9. One NVIDIA L4 with PyTorch 2.5.1+cu124 and Transformers 4.57.1. App completed, and the private volume coconut-small-artifacts contains the run receipt, worker log, and all three stage weights. Actual provider charge has not been verified.
+
+| Arm | Seen exact (of 4) | Seen new token IDs | Dev exact (of 2) | Dev unparseable | Dev cap hits | Fit seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| CoT | 4 | 363 | 0 | 2 | 2 | 18.58 |
+| Coconut | 4 | 232 | 1 | 0 | 0 | 51.44 |
+
+Shared warmup 19.47 s. All stages performed 16 optimizer updates on the same ordered repetition of eight training rows, seed 2026. Greedy cap 128; no test mount or access. Both arms cleared the preregistered >=3/4 exact on seen rows. The two unseen rows are a flow check, not evidence that Coconut generalizes better or uses fewer tokens; CoT's missing answers also make inference time and length comparisons misleading. Preserve the fixed 1,000-row/40-dev protocol and redo the cost envelope at the selected decode cap before a separate approval. Do not initialize the scientific screen from these overfit weights.
