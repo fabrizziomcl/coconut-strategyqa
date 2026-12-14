@@ -110,6 +110,30 @@ The 17:45 Lima check verified the epoch-47 snapshot and the linked receipts for 
 
 The 18:28 Lima check verified the epoch-48 snapshot and its receipt. Epoch 48 also scored 200/200 at six latent steps. Provisional app usage reached US$6.21. Two training epochs remained, and no test data was read.
 
+## Training closeout: 50 committed epochs
+
+Modal confirmed the segment-three call succeeded and epoch 50 committed at
+**19:30:45 Lima on 2026-12-13**. The final tranche took about 7 h 05 min from
+dispatch and used US$7.49 in credits (US$9.50 ceiling). Scientific training
+apps total US$26.72, including the interrupted tranche and completed recovery
+but excluding the startup-only attempt, engineering, calibration and storage.
+
+The terminal index and boundary matched their SHA-256 digests. All 50
+content-addressed epoch receipts were checked against the index and form an
+unbroken chain rooted in the protocol digest. Each records 9,000 training
+rows, 71 updates, 200 unique dev records, and no test access. Epochs 40–50
+scored 200/200 except epochs 43 and 49 (199/200 each).
+
+The registered maximum-dev-accuracy, earliest-epoch rule nominates **epoch
+23** (200/200 at four effective latent steps), not the epoch-50 checkpoint
+(200/200 at six). These development measurements use the curriculum's
+latent-step counts. The planned test protocol is separately fixed at six
+latent steps. The selected checkpoint matches the digest previously verified
+at recovery; no weights were downloaded in this closeout. Before scoring,
+verify the checkpoint bytes again and materialize the immutable selection
+and protocol. The 800-example test remains sealed. These dev results do not
+establish replication of Table 1.
+
 ## Run locally or adapt to a provider
 
 - [Data provenance](PRONTOQA_DATA_PROVENANCE.md) and
