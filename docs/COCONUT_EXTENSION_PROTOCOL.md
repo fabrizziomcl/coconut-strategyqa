@@ -178,3 +178,17 @@ On the same 40 fixed balanced ProntoQA development rows used for SmolLM2 (order 
 The [engineering canary](../scripts/run_qwen3_prontoqa_cpu_canary.py) uses the original Qwen3 snapshot offline, two train and two dev rows (one per class), shared CoT warmup, one AdamW update per arm, and strict stage reload with greedy ID equality. The eight-token decode cap is only a smoke check. Reserved vocabulary rows with no tokenizer mapping are not sampled. This does not validate accuracy, deployable weights, or GPU memory usage.
 
 After the CPU canary passes, calibrate the unchanged three-arm comparison on one L4 before deciding whether to scale Qwen3: 16 balanced training rows, 4 balanced dev rows, cap 128, two optimizer updates per arm plus shared warmup; measure each stage, peak VRAM, output parsing and reproducible artifact writes. Use pinned dependencies and snapshot and no test mount. Do not extrapolate across different GPUs or treat format/accuracy from four examples as evidence. Size the longer three-seed comparison only from observed compute, memory and artifact overhead.
+
+### 2026-12-14 — Qwen3 three-arm ProntoQA CPU canary completed
+
+Pinned source `c11fbf03b5a2b66728ef0847c025a628e490f435`, seed 2026, Windows CPU, PyTorch 2.9.1+cpu, Transformers 4.57.1. Two balanced train and two balanced dev examples, one AdamW update for shared warmup and each arm, eight new IDs maximum. After restoring the warmup and strictly reloading each arm, it reproduced the same per-row greedy IDs. Temporary engineering checkpoints were not retained as inference models.
+
+| Arm | Fit s | First dev decode s | Parseable / 2 | At cap / 2 | Reload greedy parity |
+|---|---:|---:|---:|---:|---|
+| cot | 49.73 | 31.04 | 2 | 0 | exact |
+| coconut | 102.03 | 249.39 | 0 | 2 | exact |
+| answer_only | 35.44 | 29.90 | 2 | 0 | exact |
+
+Warmup 51.96 s; full canary 950.12 s including checkpoint work and repeated decode. Coconut reached the cap on both rows; no accuracy comparison or GPU-time extrapolation is supported. Test was not opened. Train order SHA-256 `67378770e754b24cc734709890d77bf269c164d27c8f073505985fdbb3d68004`; dev order `6bd2023260535b29287717fdf9e49a6baa3cc207764a05557f45a5947b6a389b`; receipt `45de1db0228ab89dc205b0d6741feb2c5564cb3c99063b6a564a07929f137c58`; log `43784c231289f0003c70bf212fb27e67309e4b9b33de01fc4a39455a9cdb0273`.
+
+Next: one bounded L4 engineering calibration at cap 128, then decide whether the longer matched three-arm comparison is warranted.
