@@ -17,7 +17,7 @@ from probe_coconut_smollm2_pretrained_cpu import REPO, REV, MARKERS, forward
 SEED = 2026
 ACCUM = 8
 LR = 2e-5
-CAP = 192
+CAP = 128
 BASE_SHA = "80521b40281d6ce74e35c9282c22539e75aa0ac8578892b2a59955ef78d55da1"
 
 
@@ -139,6 +139,8 @@ def save_stage(directory, name, model, stage):
 def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None):
     model = model.to(device)
     warm = train_block(model, tok, train, 0, markers, device, accum)
+    if device == "cuda":
+        print(json.dumps({"stage": "warmup", "fit_seconds": warm["seconds"]}), flush=True)
     state = copy.deepcopy(model.cpu().state_dict())
     metrics = {"warmup_explicit_cot_shared": warm}
     if artifacts:
@@ -151,7 +153,11 @@ def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=C
             model.cpu()
             fit["checkpoint"] = save_stage(artifacts, arm, model, fit)
             model.to(device)
+        if device == "cuda":
+            print(json.dumps({"stage": arm, "fit_seconds": fit["seconds"]}), flush=True)
         eval_ = score(model, tok, validation, k, markers, device, cap)
+        if device == "cuda":
+            print(json.dumps({"stage": arm, "dev": eval_}), flush=True)
         metrics[arm] = {"train": fit, "dev": eval_}
         if train_probe is not None:
             metrics[arm]["train_probe"] = score(model, tok, train_probe, k, markers, device, cap)

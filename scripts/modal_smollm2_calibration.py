@@ -15,6 +15,7 @@ ASSETS_SITE = "/runtime/prepared-v1/coco-runtime-arm-20261210-a1/site"
 OUTPUT_VOLUME = "coconut-small-artifacts"
 GPU = "L4"
 TIMEOUT = 600
+SCREEN_TIMEOUT = 2700
 STARTUP = 120
 SCALEDOWN = 2
 IMAGE_PYTHON = (3, 12)
@@ -73,7 +74,7 @@ def inputs(data, snapshot, wheels, source):
     return mounts
 
 
-def worker(run_id, code_sha, gate=False):
+def worker(run_id, code_sha, gate=False, screen=False):
     import modal
     run = Path("/out/smollm2-gpu-calibration-v1") / run_id
     run.mkdir(parents=True, exist_ok=False)
@@ -104,15 +105,18 @@ def worker(run_id, code_sha, gate=False):
                   "assert transformers.__version__=='4.57.1' and tokenizers.__version__=='0.22.1'; "
                   "print(torch.__version__, torch.cuda.get_device_name(0))"], 45)
 
-            once([sys.executable, "/work/code/run_smollm2_prontoqa_screen.py", "--gpu-overfit-gate" if gate else "--gpu-calibration",
+            mode = "--authorize-gpu" if screen else ("--gpu-overfit-gate" if gate else "--gpu-calibration")
+            once([sys.executable, "/work/code/run_smollm2_prontoqa_screen.py", mode,
                   "--data", "/work/data", "--snapshot", f"/work/model/{MODEL_REV}",
-                  "--receipt", str(run/"receipt.json"), "--artifacts", str(run/"weights")], 430)
+                  "--receipt", str(run/"receipt.json"), "--artifacts", str(run/"weights")], 2500 if screen else 430)
         result = json.loads((run / "receipt.json").read_text())
-        assert result["classification"] == ("engineering_gpu_overfit_gate" if gate else "engineering_gpu_calibration")
-        assert result["data"]["actual_train_rows"] == (8 if gate else 16)
-        assert result["data"]["actual_dev_rows"] == (2 if gate else 4)
+        assert result["classification"] == ("development_screen_only" if screen else ("engineering_gpu_overfit_gate" if gate else "engineering_gpu_calibration"))
+        assert result["data"]["actual_train_rows"] == (1000 if screen else (8 if gate else 16))
+        assert result["data"]["actual_dev_rows"] == (40 if screen else (2 if gate else 4))
+        if screen:
+            assert result["decode_cap"] == 128
         assert result["data"]["test_opened"] is False
-        assert all(result["result"][k]["train"]["updates"] == (16 if gate else 2) for k in ("cot", "coconut"))
+        assert all(result["result"][k]["train"]["updates"] == (125 if screen else (16 if gate else 2)) for k in ("cot", "coconut"))
         return result
     finally:
         artifact_volume.commit()
@@ -124,19 +128,22 @@ def main():
     p.add_argument("--snapshot", required=True, type=Path)
     p.add_argument("--wheels", required=True, type=Path)
     p.add_argument("--run-id", required=True)
-    p.add_argument("--overfit-gate", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--overfit-gate", action="store_true")
+    mode.add_argument("--screen", action="store_true")
     p.add_argument("--approved-calibration", action="store_true")
     a = p.parse_args()
     if not re.fullmatch(r"smol-cal-[a-z0-9-]{8,45}", a.run_id):
         p.error("unique run ID required, prefixed smol-cal-")
     if a.approved_calibration and sys.version_info[:2] != IMAGE_PYTHON:
         p.error("the serialized worker requires local Python 3.12 to match the existing Modal image")
+    runtime_timeout = SCREEN_TIMEOUT if a.screen else TIMEOUT
     mounts = inputs(a.data, a.snapshot, a.wheels, Path(__file__).resolve().parent)
     code_sha = {local.name: sha(local) for local, dest in mounts if dest.startswith("/work/code/")}
     print(json.dumps({"dry_run": not a.approved_calibration, "run_id": a.run_id,
-                      "image": IMAGE_ID, "overfit_gate": a.overfit_gate, "data_mounts": list(DATA), "test_mounted": False,
+                      "image": IMAGE_ID, "overfit_gate": a.overfit_gate, "screen": a.screen, "data_mounts": list(DATA), "test_mounted": False,
                       "mount_count": len(mounts), "mounted_bytes": sum(s.stat().st_size for s,_ in mounts),
-                      "gpu": GPU, "cpu": 2, "memory_mb": 8192, "runtime_timeout_s": TIMEOUT,
+                      "gpu": GPU, "cpu": 2, "memory_mb": 8192, "runtime_timeout_s": runtime_timeout,
                       "startup_timeout_s": STARTUP, "scaledown_window_s": SCALEDOWN,
                       "image_python": ".".join(map(str, IMAGE_PYTHON)), "retry_count": 0, "code_sha256": code_sha}), flush=True)
     if not a.approved_calibration:
@@ -151,14 +158,15 @@ def main():
     if hasattr(runtime, "with_mount_options"):
         runtime = runtime.with_mount_options(read_only=True)
     job = app.function(image=image, gpu=GPU, cpu=2.0, memory=8192, serialized=True,
-                       volumes={"/runtime": runtime, "/out": out}, timeout=TIMEOUT,
+                       volumes={"/runtime": runtime, "/out": out}, timeout=runtime_timeout,
                        startup_timeout=STARTUP, retries=0, max_containers=1, min_containers=0,
                        scaledown_window=SCALEDOWN, single_use_containers=True, block_network=True,
                        include_source=False)(worker)
-    with modal.enable_output(), app.run(environment_name=ENVIRONMENT):
-        call = job.spawn(a.run_id, code_sha, a.overfit_gate)
+    with modal.enable_output(), app.run(environment_name=ENVIRONMENT, detach=a.screen):
+        call = job.spawn(a.run_id, code_sha, a.overfit_gate, a.screen)
         print(json.dumps({"modal_app": app.app_id, "modal_call": call.object_id}), flush=True)
-        print(json.dumps(call.get(timeout=TIMEOUT+STARTUP+30)), flush=True)
+        if not a.screen:
+            print(json.dumps(call.get(timeout=runtime_timeout+STARTUP+30)), flush=True)
 
 
 if __name__ == "__main__":
