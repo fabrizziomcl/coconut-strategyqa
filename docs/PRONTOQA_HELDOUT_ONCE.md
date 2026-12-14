@@ -21,3 +21,43 @@ The separately approved `evaluate` mode adds explicit `--assets`, `--receipt-sha
 ## Remaining gates
 
 Local atomic hardlink publication is not a proven cross-host Modal Volume or distributed lease. Future provider deployment must use independent compare-and-set and a durable claim checked before the test split is accessible, never mount test during training, add external CPU/GPU/time/budget limits, and demonstrate private checkpoint and result durability. Treat a forked/swapped run directory as a different trust boundary; code does not claim protection against an operator copying a run or corrupting private storage. Keep raw test rows, predictions and checkpoint private. CUDA/path compatibility remains unverified; the current adapter consumes the single-device scientific checkpoint format and is not the upstream four-rank FSDP evaluation runner. No official 800-example result exists from this change.
+
+## Frozen selection and Windows preflight (2026-12-13 Lima)
+
+The final Modal snapshot contained 50 committed epochs. The official selector
+rechecked all 50 against the pinned train/dev manifest and the 200 development
+targets, and hashed the retained checkpoint bytes. Epoch 23 (zero-based epoch
+22) is the earliest 200/200 checkpoint. The test command's `precheck` passed
+using only the manifest, receipts, and checkpoint, with `test.json` absent.
+The selected training epoch used four latents; the held-out protocol still
+requires six. No test row was opened.
+
+- Protocol SHA-256: `b14a60f60a7a6dca85c02285e04899c4f71e74c6657c05a11ffcb3c8fa0039bd`
+- Portable selection SHA-256: `f2ec068f7acf531bf49055630babe25742970f6de2005251f91383f7ae85e1a3`
+- Selected checkpoint SHA-256: `2cf24bc8de58508e5595dc12b9b345e54325759671967afbfc03562f60b9f6ed`
+
+Windows originally serialized the checkpoint location with a backslash. That
+first immutable local record was rejected for the Linux handoff and was not
+used to score anything. The selector now writes a platform-independent path;
+eight Windows CPU tests passed, including the 800-row synthetic evaluation,
+checkpoint tampering, and permanent claims after interruption.
+
+## Next gate: test-free Modal timing probe
+
+Reuse the already prepared Linux/CUDA runtime and the retained checkpoint on
+one L4. Mount the training snapshot and runtime assets read-only. Do not mount
+test rows, write to the scientific run, or acquire the real test claim. Run
+the native scorer on a fixed dev-only subset at raw stage 8/cap six and record
+cold startup, load, per-row timings, and token counts. Exercise a separately
+named disposable synthetic claim and verify a second claimant is rejected.
+Budget only the reused image, not a new build; abort if rebuilding is required.
+A short timed probe is not a scientific result.
+
+For the separate test run, reserve one container with no retries and enforce
+both the provider startup/attempt deadlines and an external wall-clock limit.
+Acquire a provider-side create-if-absent claim keyed by the frozen protocol,
+selection and test digest **before opening test bytes**; a local file or a
+Modal Volume alone is not the cross-host lock. Preserve that claim on any
+failure. Commit only a complete 800-row result, verify its digest, and report
+aggregates without public predictions or checkpoints.
+
