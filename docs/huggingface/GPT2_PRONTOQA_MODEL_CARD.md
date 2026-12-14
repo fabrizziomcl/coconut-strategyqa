@@ -17,6 +17,16 @@ Private research artifact for an independent reproduction of [Training Large Lan
 - Candidate: seed 0 on a single NVIDIA L4 with four logical ranks, 50 training epochs, 9,000 regenerated 5-hop fictional ProntoQA train examples and a 200-example development split. Epoch 23 was selected by highest development exact match, then earliest epoch.
 - Source checkpoint SHA-256: `2cf24bc8de58508e5595dc12b9b345e54325759671967afbfc03562f60b9f6ed`. The inference archive excludes optimizer state, RNG state and examples.
 
+### Local command
+
+Install `torch`, `safetensors`, `transformers==4.46.2` and `tokenizers==0.20.3` in a separate environment. Clone Meta Coconut and check out the pinned revision above. Download the inference assets and pass the snapshot directory to the loader:
+
+```bash
+python scripts/infer_prontoqa_hub.py --snapshot ./model-snapshot --upstream ./coconut-meta --max-new-tokens 8 --question 'Every maple is a tree. Is a maple a tree?'
+```
+
+This checks the path and generates a sample; it is not a scored evaluation.
+
 ## Evaluation
 
 | Metric | This run | Paper Table 1 |
@@ -28,7 +38,7 @@ Single scored pass: raw stage 8, six latent positions, greedy batch 1, maximum 1
 
 ## Inference contract
 
-Do not use Transformers 4.57.1 for this wrapper: the native checkpoint loaded strictly, but generation failed because that GPT-2 version expects a cache object and the pinned wrapper passes a legacy list. The CPU parity check targets Transformers 4.46.2 and tokenizers 0.20.3; no new held-out evaluation is used.
+Do not use Transformers 4.57.1 for this wrapper: the native checkpoint loaded strictly, but generation failed because that GPT-2 version expects a cache object and the pinned wrapper passes a legacy list. The CPU parity check passed on Torch 2.9.1+cpu, Transformers 4.46.2 and tokenizers 0.20.3: both synthetic prompts returned exactly the same token IDs from the original checkpoint and the exported weights. No benchmark rows were opened.
 
 Use the exact Meta Coconut wrapper, the expanded GPT-2 config and tokenizer shipped with the inference package, and strict loading of `coconut.safetensors`. Marker IDs: start 50257, end 50258, latent 50259. Add six latent markers for the evaluated protocol. Treat the training resume checkpoint as a distinct private artifact. Verify the model-package hashes before loading.
 
