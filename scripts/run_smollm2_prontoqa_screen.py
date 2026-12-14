@@ -212,6 +212,8 @@ def main():
     with (a.snapshot / "model.safetensors").open("rb") as f:
         assert hashlib.file_digest(f, "sha256").hexdigest() == BASE_SHA
     train, dev, data = freeze(a.data)
+    if data["train_order_sha256"] != "7cad1e17368cc8142654d117ab415d7b827eca99d1a339f6b56d6a62b89e11a6":
+        raise ValueError("frozen training sample order changed")
     if a.cpu_canary:
         torch.set_num_threads(3)
         train = balanced(train, 1)
@@ -222,6 +224,13 @@ def main():
     data["actual_dev_rows"] = len(dev)
     data["actual_train_order_sha256"] = digest([r["id"] for r in train])
     data["screen_dev_order_sha256"] = digest([r["id"] for r in dev])
+    if not a.cpu_canary:
+        expected_dev = ("d99a16ba47100befe56862400593d8291cbfc9b28e1b5f928234a8876ce09a8a" if a.gpu_calibration
+                        else "cd0ecc6501f527461bee0123ed02a62f6c23591b197e1ee80b70098d2c710aa7")
+        if data["screen_dev_order_sha256"] != expected_dev:
+            raise ValueError("frozen development sample order changed")
+    if a.gpu_calibration and data["actual_train_order_sha256"] != "28c938f918e55ff0e7a644bfaf6f123c246ba14dda5c63ec376b2a8efc8afe1b":
+        raise ValueError("frozen calibration training sample order changed")
     torch.manual_seed(SEED)
     tok = transformers.AutoTokenizer.from_pretrained(a.snapshot, local_files_only=True)
     base = transformers.AutoModelForCausalLM.from_pretrained(a.snapshot, local_files_only=True,
