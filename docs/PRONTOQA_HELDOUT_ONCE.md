@@ -61,3 +61,34 @@ Modal Volume alone is not the cross-host lock. Preserve that claim on any
 failure. Commit only a complete 800-row result, verify its digest, and report
 aggregates without public predictions or checkpoints.
 
+## Modal validation probe result (2026-12-13 Lima)
+
+The single approved probe completed on one L4 using the existing image and the
+epoch-23 checkpoint. It had no test mount and read zero test rows. A fixed
+balanced slice of 20 dev examples completed with 20/20 exact match under the
+future test generation settings (raw stage 8, six latents, greedy batch 1).
+This small, known-development slice is not a paper replication result.
+
+| Stage | Measurement |
+| --- | ---: |
+| Artifact copy and preflight | 11.12 s |
+| Runtime/model load | 131.40 s |
+| Generation, 20 dev rows | 11.60 s |
+| Per-row median / empirical p95 | 0.567 / 0.642 s |
+| Worker total | 154.11 s |
+| Modal usage posted at closeout | US$0.036 (provisional; ceiling US$0.25) |
+
+At the observed dev throughput, 800 rows extrapolate to roughly eight minutes
+of generation, plus cold start, strict verification, and result persistence.
+The test distribution may generate longer sequences. For one approved test
+attempt, plan for 10–18 minutes (roughly US$0.18–0.32 at the observed app rate)
+and a 25-minute / US$0.60 operating envelope, only with the existing image.
+
+Verified through listing metadata only: the original private data volume still
+has the committed test artifact. It was not mounted or opened for the probe.
+Provider claim gate remains required. A Modal Dict conditional insert can
+prevent concurrent racing attempts, but entries expire after inactivity.
+Before reading test bytes, persist and re-verify a separate immutable
+run-specific claim on the private results volume. Do not promote the probe
+claim or remove a consumed real claim. No real test or release is authorized
+by the probe approval.
