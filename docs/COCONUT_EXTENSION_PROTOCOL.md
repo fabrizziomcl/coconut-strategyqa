@@ -192,3 +192,11 @@ Pinned source `c11fbf03b5a2b66728ef0847c025a628e490f435`, seed 2026, Windows CPU
 Warmup 51.96 s; full canary 950.12 s including checkpoint work and repeated decode. Coconut reached the cap on both rows; no accuracy comparison or GPU-time extrapolation is supported. Test was not opened. Train order SHA-256 `67378770e754b24cc734709890d77bf269c164d27c8f073505985fdbb3d68004`; dev order `6bd2023260535b29287717fdf9e49a6baa3cc207764a05557f45a5947b6a389b`; receipt `45de1db0228ab89dc205b0d6741feb2c5564cb3c99063b6a564a07929f137c58`; log `43784c231289f0003c70bf212fb27e67309e4b9b33de01fc4a39455a9cdb0273`.
 
 Next: one bounded L4 engineering calibration at cap 128, then decide whether the longer matched three-arm comparison is warranted.
+
+### 2026-12-14 — Qwen3 L4 engineering calibration timed out after warmup
+
+[Modal app](https://modal.com/apps/fabrizziomcl/main/ap-Cnz0bh8WwN4KqzaL2mSLGI), call `fc-01M9VVNADDQ3JCCYQ366YTSARJ`, run `qwen-cal-20261214-a1`, source `f0416df75d08ef85245bcde78a140357e5cb1aef`. One L4, 2 CPUs, 8 GiB RAM, 120 s startup and 1080 s server runtime bounds, no retry. Verified launch mounted only train/dev data, not the held-out set. Intended engineering scope: 16 train, 4 dev, 128-token limit; no final receipt was produced.
+
+The persistent worker log confirms dependency preflight, CUDA Torch 2.5.1+cu124, one NVIDIA L4, and shared warmup completed in 5.598 s. The child process then reached its 935 s timeout before emitting the CoT branch fit marker. No dev comparisons or peak VRAM figures were produced. The evidence locates the stall between these log markers, not its exact cause. Inspect the host copy of the shared state, strict reload, device transfer and the first CoT optimizer step separately; add host RSS and GPU allocation logging and stage-level timeout/failure receipts before any bounded retry. Do not increase the global timeout or scale the experiment based on this run.
+
+Private `coconut-small-artifacts:/qwen3-gpu-calibration-v1/qwen-cal-20261214-a1/worker.log` SHA-256 `d5568b525063df9fd0ceeb2f3d86e12b8192ee07a3f46600857709efe2b91e4e`; no receipt or weights listed. Actual posted Modal charge not verified. No retry or test access.
