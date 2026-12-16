@@ -15,6 +15,8 @@ ASSETS_SITE = "/runtime/prepared-v1/coco-runtime-arm-20261210-a1/site"
 OUTPUT_VOLUME = "coconut-small-artifacts"
 GPU = "L4"
 TIMEOUT = 1080
+DIAGNOSTIC_TIMEOUT = 480
+DIAGNOSTIC_CHILD_TIMEOUT = 300
 STARTUP = 120
 SCALEDOWN = 2
 IMAGE_PYTHON = (3, 12)
@@ -64,7 +66,7 @@ def inputs(data, snapshot, wheels, source):
     return mounts
 
 
-def worker(run_id, code_sha):
+def worker(run_id, code_sha, diagnostic=False):
     import modal
     run = Path("/out/qwen3-gpu-calibration-v1") / run_id
     claim = modal.Dict.from_name("coconut-qwen3-calibration-v1-claims", environment_name=ENVIRONMENT, create_if_missing=True)
@@ -98,14 +100,21 @@ def worker(run_id, code_sha):
                   "assert transformers.__version__=='4.57.1' and tokenizers.__version__=='0.22.1'; "
                   "print(torch.__version__, torch.cuda.get_device_name(0))"], 45)
 
-            once([sys.executable, "/work/code/run_qwen3_l4_calibration.py",
+            child = [sys.executable, "/work/code/run_qwen3_l4_calibration.py",
                   "--data", "/work/data", "--snapshot", f"/work/model/{MODEL_REV}",
-                  "--receipt", str(run/"receipt.json")], 935)
+                  "--receipt", str(run/"receipt.json")]
+            if diagnostic:
+                child.append("--diagnose-first-cot-step")
+            once(child, DIAGNOSTIC_CHILD_TIMEOUT if diagnostic else 935)
         result = json.loads((run / "receipt.json").read_text())
         assert (result["train_rows"],result["dev_rows"],result["decode_cap"],result["test_opened"]) == (16,4,128,False)
-        assert all(result["result"][n]["train"]["updates"] == 2 for n in ("cot","coconut","answer_only"))
+        if diagnostic:
+            assert result["stopped_after"] == "cot.first_optimizer_step_end"
+            assert result["dev_scored"] is False and "result" not in result
+        else:
+            assert all(result["result"][n]["train"]["updates"] == 2 for n in ("cot","coconut","answer_only"))
         return result
-    except subprocess.TimeoutExpired as error:
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
         last_stage = None
         log_path = run / "worker.log"
         if log_path.is_file():
@@ -117,8 +126,13 @@ def worker(run_id, code_sha):
                 if isinstance(event, dict) and event.get("event") == "qwen_stage":
                     last_stage = event
         with (run / "failure.json").open("x", encoding="utf8") as out:
-            json.dump({"status": "child_timeout", "timeout_s": error.timeout,
-                       "last_stage": last_stage, "test_mounted": False}, out, indent=2)
+            failure = {"last_stage": last_stage, "test_mounted": False,
+                       "diagnostic_only": diagnostic}
+            if isinstance(error, subprocess.TimeoutExpired):
+                failure.update(status="child_timeout", timeout_s=error.timeout)
+            else:
+                failure.update(status="child_exit_error", returncode=error.returncode)
+            json.dump(failure, out, indent=2)
         raise
     finally:
         artifact_volume.commit()
@@ -131,16 +145,18 @@ def main():
     p.add_argument("--wheels", required=True, type=Path)
     p.add_argument("--run-id", required=True)
     p.add_argument("--approved-calibration", action="store_true")
+    p.add_argument("--diagnose-first-cot-step", action="store_true")
     a = p.parse_args()
-    if not re.fullmatch(r"qwen-cal-[a-z0-9-]{8,45}", a.run_id):
-        p.error("unique run ID required, prefixed qwen-cal-")
+    prefix = "qwen-diag" if a.diagnose_first_cot_step else "qwen-cal"
+    if not re.fullmatch(prefix + r"-[a-z0-9-]{8,45}", a.run_id):
+        p.error(f"unique run ID required, prefixed {prefix}-")
     if a.approved_calibration and sys.version_info[:2] != IMAGE_PYTHON:
         p.error("the serialized worker requires local Python 3.12 to match the existing Modal image")
-    runtime_timeout = TIMEOUT
+    runtime_timeout = DIAGNOSTIC_TIMEOUT if a.diagnose_first_cot_step else TIMEOUT
     mounts = inputs(a.data, a.snapshot, a.wheels, Path(__file__).resolve().parent)
     code_sha = {local.name: sha(local) for local, dest in mounts if dest.startswith("/work/code/")}
     print(json.dumps({"dry_run": not a.approved_calibration, "run_id": a.run_id,
-                      "image": IMAGE_ID, "arms": ["cot","coconut","answer_only"], "train": 16, "dev": 4, "decode_cap": 128, "data_mounts": list(DATA), "test_mounted": False,
+                      "image": IMAGE_ID, "arms": ["cot"] if a.diagnose_first_cot_step else ["cot","coconut","answer_only"], "diagnostic_only": a.diagnose_first_cot_step, "dev_scored": not a.diagnose_first_cot_step, "train": 16, "dev": 4, "decode_cap": 128, "data_mounts": list(DATA), "test_mounted": False,
                       "mount_count": len(mounts), "mounted_bytes": sum(s.stat().st_size for s,_ in mounts),
                       "gpu": GPU, "cpu": 2, "memory_mb": 8192, "runtime_timeout_s": runtime_timeout,
                       "startup_timeout_s": STARTUP, "scaledown_window_s": SCALEDOWN,
@@ -161,7 +177,7 @@ def main():
                        scaledown_window=SCALEDOWN, single_use_containers=True, block_network=True,
                        include_source=False)(worker)
     with modal.enable_output(), app.run(environment_name=ENVIRONMENT, detach=False):
-        call = job.spawn(a.run_id, code_sha)
+        call = job.spawn(a.run_id, code_sha, a.diagnose_first_cot_step)
         print(json.dumps({"modal_app": app.app_id, "modal_call": call.object_id}), flush=True)
         try:
             print(json.dumps(call.get(timeout=runtime_timeout+STARTUP)), flush=True)
