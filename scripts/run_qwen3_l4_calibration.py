@@ -36,10 +36,33 @@ def stage_trace(started, stage):
                       'gpu_peak_allocated_bytes':torch.cuda.max_memory_allocated()}),flush=True)
 
 
+
+COT_STEP_END = "cot.first_optimizer_step_end"
+
+
+class _FirstCoTStepComplete(Exception):
+    pass
+
+
+def run_until_first_cot_step(run, trace):
+    """Execute the unmodified calibration prefix, stopping before any evaluation."""
+    def stop_trace(stage):
+        trace(stage)
+        if stage == COT_STEP_END:
+            raise _FirstCoTStepComplete
+
+    try:
+        run(stop_trace)
+    except _FirstCoTStepComplete:
+        return COT_STEP_END
+    raise RuntimeError("diagnostic returned without completing the first CoT update")
+
+
 def main():
     p=argparse.ArgumentParser()
     for name in ('data','snapshot','receipt'):
         p.add_argument('--'+name,type=Path,required=True)
+    p.add_argument("--diagnose-first-cot-step", action="store_true")
     a=p.parse_args()
     if a.snapshot.name != REV or a.receipt.exists() or (a.data/'test.json').exists():
         p.error('invalid input or output scope')
@@ -66,15 +89,29 @@ def main():
         return (logits if model.training else logits[...,:len(tok)]),hidden
     shared.forward=bounded_forward
     started=time.monotonic()
-    result=shared.paired(model,tok,train,dev,ids,'cuda',accum=8,cap=128,three_arm=True,
-                         trace=lambda stage: stage_trace(started,stage))
-    assert all(result[n]['train']['updates']==2 and len(result[n]['dev']['rows'])==4
-               for n in ('cot','coconut','answer_only'))
+    def run(trace):
+        return shared.paired(model,tok,train,dev,ids,'cuda',accum=8,cap=128,three_arm=True,
+                             trace=trace)
+
+    def trace(stage):
+        stage_trace(started,stage)
+
+    receipt = {'model':REPO,'revision':REV,'train_rows':16,'dev_rows':4,
+               'test_opened':False,'decode_cap':128,
+               'train_ids_sha256':digest([x['id'] for x in train]),
+               'dev_ids_sha256':digest([x['id'] for x in dev])}
+    if a.diagnose_first_cot_step:
+        stopped = run_until_first_cot_step(run, trace)
+        receipt.update(classification='engineering_first_cot_step_not_accuracy',
+                       stopped_after=stopped, dev_scored=False)
+    else:
+        result=run(trace)
+        assert all(result[n]['train']['updates']==2 and len(result[n]['dev']['rows'])==4
+                   for n in ('cot','coconut','answer_only'))
+        receipt.update(classification='engineering_gpu_calibration_not_accuracy',result=result)
     with a.receipt.open('x') as out:
-        json.dump({'classification':'engineering_gpu_calibration_not_accuracy','model':REPO,
-          'revision':REV,'train_rows':16,'dev_rows':4,'test_opened':False,'decode_cap':128,
-          'train_ids_sha256':digest([x['id'] for x in train]),'dev_ids_sha256':digest([x['id'] for x in dev]),
-          'result':result},out,indent=2)
+        json.dump(receipt,out,indent=2)
+
+
 if __name__=='__main__':
     main()
-
