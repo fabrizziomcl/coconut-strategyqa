@@ -1,4 +1,4 @@
-"""No-image-build Modal launcher for the bounded SmolLM2 calibration."""
+"""No-image-build Modal launcher for the bounded Qwen3 calibration."""
 import argparse
 import hashlib
 import json
@@ -105,6 +105,21 @@ def worker(run_id, code_sha):
         assert (result["train_rows"],result["dev_rows"],result["decode_cap"],result["test_opened"]) == (16,4,128,False)
         assert all(result["result"][n]["train"]["updates"] == 2 for n in ("cot","coconut","answer_only"))
         return result
+    except subprocess.TimeoutExpired as error:
+        last_stage = None
+        log_path = run / "worker.log"
+        if log_path.is_file():
+            for line in log_path.read_text(encoding="utf8", errors="replace").splitlines():
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("event") == "qwen_stage":
+                    last_stage = event
+        with (run / "failure.json").open("x", encoding="utf8") as out:
+            json.dump({"status": "child_timeout", "timeout_s": error.timeout,
+                       "last_stage": last_stage, "test_mounted": False}, out, indent=2)
+        raise
     finally:
         artifact_volume.commit()
 
