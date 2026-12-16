@@ -53,31 +53,40 @@ def sync(device):
         torch.cuda.synchronize()
 
 
-def train_block(model, tok, rows, k, markers, device, accum=ACCUM, *, answer_only=False, seed=SEED):
+def train_block(model, tok, rows, k, markers, device, accum=ACCUM, *, answer_only=False, seed=SEED, trace=None):
     torch.manual_seed(seed)
     if device == "cuda":
         torch.cuda.manual_seed_all(seed)
         torch.cuda.reset_peak_memory_stats()
     model.train()
+    if trace: trace('optimizer_init_begin')
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
+    if trace: trace('optimizer_init_end')
     totals = {"examples": 0, "updates": 0, "sequence_tokens": 0, "example_mean_loss": 0.0}
     sync(device)
     t = time.perf_counter()
     for i in range(0, len(rows), accum):
         batch = rows[i:i+accum]
         opt.zero_grad(set_to_none=True)
-        for row in batch:
+        for j, row in enumerate(batch):
+            first = trace if i == 0 and j == 0 else None
+            if first: first('first_forward_begin')
             loss, n = loss_for(model, tok, row, k, markers, device, answer_only)
             if not torch.isfinite(loss):
                 raise ValueError("non-finite loss")
+            if first: first('first_forward_end'); first('first_backward_begin')
             (loss/len(batch)).backward()
+            if first: first('first_backward_end')
             totals["examples"] += 1
             totals["sequence_tokens"] += n
             totals["example_mean_loss"] += float(loss.detach())
+        if trace and i == 0: trace('first_grad_clip_begin')
         g = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0, error_if_nonfinite=True)
         if not torch.isfinite(g):
             raise ValueError("non-finite gradient")
+        if trace and i == 0: trace('first_grad_clip_end'); trace('first_optimizer_step_begin')
         opt.step()
+        if trace and i == 0: trace('first_optimizer_step_end')
         totals["updates"] += 1
     sync(device)
     totals["seconds"] = time.perf_counter()-t
@@ -144,12 +153,22 @@ def save_stage(directory, name, model, stage):
         return {'filename': target.name, 'sha256': hashlib.file_digest(f, 'sha256').hexdigest()}
 
 
-def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None, three_arm=False, seed=SEED):
+def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None, three_arm=False, seed=SEED, trace=None):
+    def emit(label):
+        if trace: trace(label)
+
+    emit('initial_device_transfer_begin')
     model = model.to(device)
+    emit('initial_device_transfer_end')
     warm = train_block(model, tok, train, 0, markers, device, accum, seed=seed)
     if device == "cuda":
         print(json.dumps({"stage": "warmup", "fit_seconds": warm["seconds"]}), flush=True)
-    state = copy.deepcopy(model.cpu().state_dict())
+    emit('warmup_to_host_begin')
+    model.cpu()
+    emit('warmup_to_host_end')
+    emit('warmup_state_copy_begin')
+    state = copy.deepcopy(model.state_dict())
+    emit('warmup_state_copy_end')
     metrics = {"warmup_explicit_cot_shared": warm}
     if artifacts:
         warm["checkpoint"] = save_stage(artifacts, "warmup", model, warm)
@@ -157,18 +176,26 @@ def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=C
     if three_arm:
         arms.append(("answer_only", 0))
     for arm, k in arms:
+        emit(f'{arm}.host_reload_begin')
         model.load_state_dict(state, strict=True)
+        emit(f'{arm}.host_reload_end')
+        emit(f'{arm}.device_transfer_begin')
         model = model.to(device)
-        fit = train_block(model, tok, train, k, markers, device, accum, answer_only=arm == 'answer_only', seed=seed)
+        emit(f'{arm}.device_transfer_end')
+        track = (lambda label: emit(f'{arm}.{label}')) if trace else None
+        fit = train_block(model, tok, train, k, markers, device, accum, answer_only=arm == 'answer_only', seed=seed, trace=track)
+        emit(f'{arm}.fit_end')
         if artifacts:
             model.cpu()
             fit["checkpoint"] = save_stage(artifacts, arm, model, fit)
             model.to(device)
         if device == "cuda":
             print(json.dumps({"stage": arm, "fit_seconds": fit["seconds"]}), flush=True)
+        emit(f'{arm}.dev_begin')
         eval_ = score(model, tok, validation, k, markers, device, cap, per_example=three_arm)
         if device == "cuda":
             print(json.dumps({"stage": arm, "dev": eval_}), flush=True)
+        emit(f'{arm}.dev_end')
         metrics[arm] = {"train": fit, "dev": eval_}
         if train_probe is not None:
             metrics[arm]["train_probe"] = score(model, tok, train_probe, k, markers, device, cap)
@@ -209,8 +236,17 @@ def self_test():
         d = Path(folder)
         no_cot, n, pos = encode(tok, rows[0], 0, markers, answer_only=True)
         assert no_cot[n:] == tok.encode("### True") + [2] and not pos
+        events = []
         result = paired(model, tok, rows[:2], rows[2:], markers, "cpu", accum=2,
-                        cap=2, artifacts=d, three_arm=True, seed=2027)
+                        cap=2, artifacts=d, three_arm=True, seed=2027, trace=events.append)
+        boundaries = ['warmup_to_host_begin', 'warmup_to_host_end', 'warmup_state_copy_begin',
+                      'warmup_state_copy_end', 'cot.host_reload_begin', 'cot.host_reload_end',
+                      'cot.device_transfer_begin', 'cot.device_transfer_end', 'cot.first_forward_begin',
+                      'cot.first_forward_end', 'cot.first_backward_begin', 'cot.first_backward_end',
+                      'cot.first_optimizer_step_begin', 'cot.first_optimizer_step_end', 'cot.fit_end']
+        assert all(events.count(k) == 1 for k in boundaries)
+        order = [events.index(k) for k in boundaries]
+        assert order == sorted(order)
         for arm in ("cot", "coconut", "answer_only"):
             assert result[arm]["dev"]["rows"][0]["index"] == 0
             assert result[arm]["train"]["updates"] == 1
