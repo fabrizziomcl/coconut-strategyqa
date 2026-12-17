@@ -153,9 +153,47 @@ def save_stage(directory, name, model, stage):
         return {'filename': target.name, 'sha256': hashlib.file_digest(f, 'sha256').hexdigest()}
 
 
-def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None, three_arm=False, seed=SEED, trace=None):
+class DiskWarmupState:
+    """Local, short-lived snapshot; at most one value staged in host RAM."""
+    def __init__(self, model, directory):
+        self.directory = Path(directory)
+        self.directory.mkdir()
+        self.spec = {}
+        for i, (name, tensor) in enumerate(model.state_dict().items()):
+            if not isinstance(tensor, torch.Tensor) or tensor.layout != torch.strided:
+                raise TypeError(f"unsupported state entry: {name}")
+            self.spec[name] = (i, tuple(tensor.shape), tensor.dtype)
+            # A clone of one contiguous value avoids writing a larger backing storage.
+            if tensor.device.type == "cpu" or not tensor.is_contiguous():
+                host = tensor.detach().to("cpu", copy=True, memory_format=torch.contiguous_format)
+            else:
+                host = tensor.detach().cpu()
+            torch.save(host, self.directory / f"{i}.pt")
+            del host
+
+    @torch.no_grad()
+    def restore(self, model):
+        state = model.state_dict()
+        if state.keys() != self.spec.keys():
+            raise ValueError("warmup state keys do not match")
+        for name, (i, shape, dtype) in self.spec.items():
+            target = state[name]
+            if tuple(target.shape) != shape or target.dtype != dtype:
+                raise ValueError(f"warmup destination mismatch: {name}")
+            saved = torch.load(self.directory / f"{i}.pt", map_location="cpu", weights_only=True)
+            if not isinstance(saved, torch.Tensor) or tuple(saved.shape) != shape or saved.dtype != dtype:
+                raise ValueError(f"warmup snapshot mismatch: {name}")
+            # Copy rather than reassign Parameters, preserving ties and device placement.
+            target.copy_(saved, non_blocking=False)
+            del saved
+
+
+def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=CAP, artifacts=None, train_probe=None, three_arm=False, seed=SEED, trace=None, disk_snapshot=None):
     def emit(label):
         if trace: trace(label)
+
+    if disk_snapshot is not None and artifacts is not None:
+        raise ValueError('disk snapshot path does not support persistent arm artifacts')
 
     emit('initial_device_transfer_begin')
     model = model.to(device)
@@ -163,12 +201,18 @@ def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=C
     warm = train_block(model, tok, train, 0, markers, device, accum, seed=seed)
     if device == "cuda":
         print(json.dumps({"stage": "warmup", "fit_seconds": warm["seconds"]}), flush=True)
-    emit('warmup_to_host_begin')
-    model.cpu()
-    emit('warmup_to_host_end')
-    emit('warmup_state_copy_begin')
-    state = copy.deepcopy(model.state_dict())
-    emit('warmup_state_copy_end')
+    if disk_snapshot is None:
+        emit('warmup_to_host_begin')
+        model.cpu()
+        emit('warmup_to_host_end')
+        emit('warmup_state_copy_begin')
+        state = copy.deepcopy(model.state_dict())
+        emit('warmup_state_copy_end')
+    else:
+        model.zero_grad(set_to_none=True)
+        emit('warmup_snapshot_write_begin')
+        state = DiskWarmupState(model, disk_snapshot)
+        emit('warmup_snapshot_write_end')
     metrics = {"warmup_explicit_cot_shared": warm}
     if artifacts:
         warm["checkpoint"] = save_stage(artifacts, "warmup", model, warm)
@@ -176,12 +220,17 @@ def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=C
     if three_arm:
         arms.append(("answer_only", 0))
     for arm, k in arms:
-        emit(f'{arm}.host_reload_begin')
-        model.load_state_dict(state, strict=True)
-        emit(f'{arm}.host_reload_end')
-        emit(f'{arm}.device_transfer_begin')
-        model = model.to(device)
-        emit(f'{arm}.device_transfer_end')
+        if disk_snapshot is None:
+            emit(f'{arm}.host_reload_begin')
+            model.load_state_dict(state, strict=True)
+            emit(f'{arm}.host_reload_end')
+            emit(f'{arm}.device_transfer_begin')
+            model = model.to(device)
+            emit(f'{arm}.device_transfer_end')
+        else:
+            emit(f'{arm}.snapshot_restore_begin')
+            state.restore(model)
+            emit(f'{arm}.snapshot_restore_end')
         track = (lambda label: emit(f'{arm}.{label}')) if trace else None
         fit = train_block(model, tok, train, k, markers, device, accum, answer_only=arm == 'answer_only', seed=seed, trace=track)
         emit(f'{arm}.fit_end')
@@ -201,7 +250,10 @@ def paired(model, tok, train, validation, markers, device, *, accum=ACCUM, cap=C
             metrics[arm]["train_probe"] = score(model, tok, train_probe, k, markers, device, cap)
         for name in ("examples", "updates"):
             assert metrics[arm]["train"][name] == warm[name]
-        model.cpu()
+        if disk_snapshot is None:
+            model.cpu()
+        else:
+            model.zero_grad(set_to_none=True)
         gc.collect()
     assert metrics["cot"]["train"]["updates"] == metrics["coconut"]["train"]["updates"]
     return metrics
