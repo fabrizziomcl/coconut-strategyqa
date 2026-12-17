@@ -1,5 +1,5 @@
 """Qwen3 shared-warmup three-arm engineering calibration."""
-import argparse,json,time
+import argparse,json,tempfile,time
 from pathlib import Path
 import torch, transformers
 import run_smollm2_prontoqa_screen as shared
@@ -90,14 +90,15 @@ def main():
     shared.forward=bounded_forward
     started=time.monotonic()
     def run(trace):
-        return shared.paired(model,tok,train,dev,ids,'cuda',accum=8,cap=128,three_arm=True,
-                             trace=trace)
+        with tempfile.TemporaryDirectory(prefix='qwen-warmup-') as tmp:
+            return shared.paired(model,tok,train,dev,ids,'cuda',accum=8,cap=128,three_arm=True,
+                                 trace=trace,disk_snapshot=Path(tmp)/'state')
 
     def trace(stage):
         stage_trace(started,stage)
 
     receipt = {'model':REPO,'revision':REV,'train_rows':16,'dev_rows':4,
-               'test_opened':False,'decode_cap':128,
+               'test_opened':False,'decode_cap':128,'warmup_snapshot':'per_tensor_disk_v1',
                'train_ids_sha256':digest([x['id'] for x in train]),
                'dev_ids_sha256':digest([x['id'] for x in dev])}
     if a.diagnose_first_cot_step:
